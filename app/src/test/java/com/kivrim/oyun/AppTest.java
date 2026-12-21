@@ -105,8 +105,11 @@ public class AppTest {
             draw(true, 440, 1500, 440, 1300);
             run(0.35f);
             if (i == 0) shot("7-diken");
-            run(3);
             assertEquals(Sim.State.LOST, v.sim.state);
+            run(3);
+            assertEquals("fenerler sönüp yeni denemeye hazır olmalı", Sim.State.READY, v.sim.state);
+            assertEquals(0, v.sim.litCount);
+            assertEquals(i + 1, v.losses);
         }
         assertEquals(3, v.attempts);
         tap(v.hintBtn);
@@ -169,7 +172,7 @@ public class AppTest {
         run(1);
         draw(true, 200, 1500, 200, 1300);
         run(12);
-        assertEquals(Sim.State.LOST, v.sim.state);
+        assertEquals(1, v.losses);
         Bitmap b = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888);
         v.render(new Canvas(b));
         int bright = 0;

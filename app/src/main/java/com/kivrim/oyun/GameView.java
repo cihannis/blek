@@ -42,6 +42,8 @@ final class GameView extends View implements Sim.Listener {
     int levelIndex;
     Sim sim;
     int attempts, losses;
+    /** Son denemenin sonucu; yeni çizim yola çıkana kadar üstte gösterilir. */
+    String result;
     boolean hintOn;
     int completed; // Tamamlanan bölüm sayısı; bir sonraki bölümün kilidini açar.
 
@@ -132,6 +134,7 @@ final class GameView extends View implements Sim.Listener {
         sim = new Sim(Levels.ALL[index], this);
         litAge = new float[sim.lit.length];
         attempts = losses = 0;
+        result = null;
         hasLast = false;
         pointerId = -1;
         hitThorn = -1;
@@ -167,6 +170,7 @@ final class GameView extends View implements Sim.Listener {
 
     @Override public void onLaunch() {
         attempts++;
+        result = null;
         lastStroke.rewind();
         for (int k = 0; k < sim.trailLen; k++) {
             int i = (sim.trailStart + k) % Sim.TRAIL;
@@ -206,6 +210,7 @@ final class GameView extends View implements Sim.Listener {
         lostAge = 0;
         hitThorn = thorn;
         losses++;
+        result = sim.litCount + "/" + sim.lit.length + " fener yandı, hepsini tek çizgide yak";
         sounds.lose();
         if (thorn >= 0) {
             burst(sim.x, sim.y, 4, THORN, 14);
@@ -363,6 +368,8 @@ final class GameView extends View implements Sim.Listener {
         sim.update(dt);
         if (!sim.moving && (sim.state == Sim.State.LOST || sim.state == Sim.State.WON))
             sim.eatTrail(Math.max(1, Math.round(dt * 700)));
+        // Fenerler söner ki ilerleme korunuyor sanılmasın.
+        if (sim.state == Sim.State.LOST && sim.trailLen == 0 && lostAge > 0.9f) sim.reset();
         for (int i = 0; i < SPARKS; i++) {
             if (life[i] <= 0) continue;
             life[i] -= dt;
@@ -587,7 +594,7 @@ final class GameView extends View implements Sim.Listener {
         tmp.lineTo(cx + 4 * dp, cy + 9 * dp);
         c.drawPath(tmp, line);
         label(c, (levelIndex + 1) + ". " + sim.level.name, w / 2f, cy + 1 * dp, 18 * dp, INK, medium, w / 2f);
-        label(c, attempts == 0 ? sim.level.tip : "Deneme " + attempts, w / 2f, cy + 20 * dp, 14 * dp, MUTED, null, w * 0.7f);
+        label(c, result != null ? result : attempts == 0 ? sim.level.tip : "Deneme " + attempts, w / 2f, cy + 20 * dp, 14 * dp, MUTED, null, w * 0.7f);
         if (losses >= HINT_AFTER && sim.state != Sim.State.WON) {
             fill.setColor(alpha(LIGHTS[2], hintOn ? 0.35f : 0.16f));
             c.drawCircle(hintBtn.centerX(), cy, 22 * dp, fill);
