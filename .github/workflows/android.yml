@@ -1,0 +1,39 @@
+name: Android
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  derle-ve-oyna:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Gradle ile derle ve birim testlerini çalıştır
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: build.sh ile derle
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aapt apksigner zipalign dalvik-exchange android-sdk-platform-23
+          ./build.sh
+      - name: KVM izni
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emülatörde baştan sona oyna
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: python3 tools/emulator_test.py build/kivrim.apk app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kivrim
+          path: |
+            build/kivrim.apk
+            build/emulator
+            app/build/reports/tests

@@ -1,0 +1,110 @@
+package com.kivrim.oyun;
+
+import static org.junit.Assert.*;
+
+import java.util.Random;
+import org.junit.Test;
+
+/** Oyun kurallarının ve bölümlerin testleri. */
+public class SimTest {
+    private static class Log implements Sim.Listener {
+        int launches, bounces, wins, losses, thorn = -2;
+        public void onLaunch() { launches++; }
+        public void onLantern(int i, int n) { }
+        public void onBounce(float x, float y) { bounces++; }
+        public void onWin() { wins++; }
+        public void onLost(int t) { losses++; thorn = t; }
+    }
+
+    private static Sim play(Level l, Log log, float dt, int ms, float... p) {
+        Sim s = new Sim(l, log);
+        if (!s.begin(p[0], p[1], 0)) return s;
+        for (int i = 2; i < p.length; i += 2) s.drag(p[i], p[i + 1], i * ms);
+        s.end();
+        for (int i = 0; s.moving && i < 100000; i++) s.update(dt);
+        assertFalse("çizgi sonunda durmalı", s.moving);
+        return s;
+    }
+
+    private static Level level(float[][] lanterns, float[][] thorns) { return new Level("", "", lanterns, thorns, new float[0]); }
+
+    @Test public void ipuclariHerHizdaCozer() {
+        for (Level l : Levels.ALL)
+            for (float dt : new float[] {0.004f, 1 / 60f, 0.05f})
+                for (int ms : new int[] {0, 3, 16, 200}) {
+                    Log log = new Log();
+                    assertEquals(l.name, Sim.State.WON, play(l, log, dt, ms, l.solution).state);
+                    assertEquals(1, log.wins);
+                    assertEquals(0, log.losses);
+                    assertEquals(1, log.launches);
+                }
+    }
+
+    /** El titremesi, kayma ve boy farkı olsa da ipucunu izleyen oyuncu makul sıklıkta başarmalı. */
+    @Test public void ipucuElleCizilebilir() {
+        for (Level l : Levels.ALL) {
+            Random r = new Random(1);
+            int won = 0;
+            for (int k = 0; k < 1000; k++) {
+                float[] s = l.solution, p = new float[s.length];
+                double sc = 1 + 0.05 * r.nextGaussian(), a = 0.04 * r.nextGaussian(), ox = 14 * r.nextGaussian(), oy = 14 * r.nextGaussian();
+                for (int i = 0; i < s.length; i += 2) {
+                    double x = s[i] - s[0], y = s[i + 1] - s[1];
+                    p[i] = (float) (s[0] + ox + sc * (x * Math.cos(a) - y * Math.sin(a)) + 3 * r.nextGaussian());
+                    p[i + 1] = (float) (s[1] + oy + sc * (x * Math.sin(a) + y * Math.cos(a)) + 3 * r.nextGaussian());
+                }
+                if (play(l, new Log(), 0.05f, 16, p).state == Sim.State.WON) won++;
+            }
+            System.out.println(l.name + ": ipucunu titrek elle izleme başarısı %" + won / 10);
+            assertTrue(l.name + " " + won, won > 400);
+        }
+    }
+
+    @Test public void nesnelerAlandaVeCakismaz() {
+        for (Level l : Levels.ALL) {
+            java.util.List<float[]> all = new java.util.ArrayList<>(java.util.Arrays.asList(l.lanterns));
+            all.addAll(java.util.Arrays.asList(l.thorns));
+            for (int i = 0; i < all.size(); i++) {
+                float[] a = all.get(i);
+                assertTrue(a[0] - a[2] >= 0 && a[0] + a[2] <= Sim.W && a[1] - a[2] >= 100 && a[1] + a[2] <= 1250);
+                for (int j = 0; j < i; j++) {
+                    float[] b = all.get(j);
+                    assertTrue(l.name, Math.hypot(a[0] - b[0], a[1] - b[1]) > a[2] + b[2] + 20);
+                }
+            }
+        }
+    }
+
+    @Test public void duvardanSeker() {
+        Log log = new Log();
+        assertEquals(Sim.State.WON, play(level(new float[][] {{700, 800, 40}}, new float[][] {}), log, 0.016f, 16, 700, 1400, 800, 1300).state);
+        assertEquals("önce sağ, kazandıktan sonra uçarken sol duvar", 2, log.bounces);
+    }
+
+    @Test public void dikenSondurur() {
+        Log log = new Log();
+        Sim s = play(level(new float[][] {{500, 300, 50}}, new float[][] {{500, 800, 40}}), log, 0.016f, 16, 500, 1500, 500, 1300);
+        assertEquals(Sim.State.LOST, s.state);
+        assertEquals(0, log.thorn);
+    }
+
+    @Test public void kapaliDonguSonsuzaKadarSurmez() {
+        Log log = new Log();
+        play(level(new float[][] {{500, 300, 50}}, new float[][] {}), log, 0.05f, 16, 400, 1400, 600, 1400, 600, 1200, 400, 1200, 400, 1400);
+        assertEquals(-1, log.thorn);
+        assertEquals(1, log.losses);
+    }
+
+    @Test public void dokunusVeUzunCizim() {
+        Log log = new Log();
+        Level l = level(new float[][] {{500, 200, 50}}, new float[][] {});
+        assertEquals("kısa dokunuş deneme sayılmaz", Sim.State.READY, play(l, log, 0.05f, 16, 500, 1500, 505, 1490).state);
+        assertEquals(0, log.launches);
+        Sim s = new Sim(l, log);
+        assertFalse("fener üstünden başlanamaz", s.begin(500, 200, 0));
+        assertTrue(s.begin(100, 1600, 0));
+        for (int i = 0; i < 50; i++) s.drag(i % 2 == 0 ? 900 : 100, 1600, i);
+        assertEquals("çok uzun çizim kendiliğinden kalkar", Sim.State.FLYING, s.state);
+        assertEquals(Sim.MAX_STEPS, s.strokeSteps());
+    }
+}
