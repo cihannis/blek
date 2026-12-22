@@ -16,7 +16,9 @@ public final class Sim {
     /** Kara deliğin parlak diskini sıyırmak affedilir. */
     public static final float HOLE_REACH = 0f;
     static final int MIN_STEPS = 10;
-    static final int MAX_STEPS = 260;
+    static final int MAX_STEPS = 450;
+    /** Çekim alanının merkeze yakın yerde her adımda uyguladığı en büyük kayma. */
+    static final float PULL = 2.6f;
     /** Yeni yıldız uyandırmadan gidilebilecek en uzun yol (adım). Sonsuz döngüleri bitirir. */
     static final int MAX_IDLE_STEPS = 1000;
     static final float EXIT = 120f;
@@ -41,9 +43,13 @@ public final class Sim {
     public float x, y;
     /** Çizgi artık hareket etmiyorsa false. */
     public boolean moving;
+    /** Çizim bir yıldızın üstünden geçti mi? */
+    public boolean crossedStar;
 
     /** Ekrana çizilecek iz: son TRAIL nokta, halka tampon. */
-    public static final int TRAIL = 420;
+    public static final int TRAIL = MAX_STEPS + 10;
+    /** Uçarken görünen izin en kısa boyu; uzun çizimlerde bütün çizim görünür. */
+    private static final int FLIGHT_TRAIL = 340;
     public final float[] tx = new float[TRAIL], ty = new float[TRAIL];
     public int trailStart, trailLen;
 
@@ -67,17 +73,18 @@ public final class Sim {
         java.util.Arrays.fill(lit, false);
         litCount = 0;
         steps = 0;
+        crossedStar = false;
         trailStart = trailLen = 0;
         moving = false;
         state = State.READY;
     }
 
-    /** Çizime başlar. Nokta bir nesnenin üstündeyse ya da bölüm bittiyse reddeder. */
+    /** Çizime başlar. Nokta bir kara deliğin üstündeyse ya da bölüm bittiyse reddeder. */
     public boolean begin(float px, float py, long timeMs) {
         if (state == State.WON || state == State.DRAWING) return false;
         px = clamp(px, 0, W);
         py = clamp(py, 0, H);
-        if (touching(level.stars, px, py, STAR_REACH) >= 0 || touching(level.holes, px, py, HOLE_REACH) >= 0) return false;
+        if (touching(level.holes, px, py, HOLE_REACH) >= 0) return false;
         reset();
         state = State.DRAWING;
         x = px;
@@ -105,8 +112,10 @@ public final class Sim {
             x += ux;
             y += uy;
             pushTrail();
-            // Parmak bir nesneye varırsa ya da çizgi çok uzarsa ışık kendiliğinden yola çıkar.
-            if (steps == MAX_STEPS || touching(level.stars, x, y, STAR_REACH) >= 0 || touching(level.holes, x, y, HOLE_REACH) >= 0) {
+            // Yıldızların üstünden çizilebilir; onlar yalnızca uçan ışıkla uyanır.
+            if (touching(level.stars, x, y, STAR_REACH) >= 0) crossedStar = true;
+            // Parmak kara deliğe değerse ya da çizgi çok uzarsa ışık kendiliğinden yola çıkar.
+            if (steps == MAX_STEPS || touching(level.holes, x, y, HOLE_REACH) >= 0) {
                 launch();
                 return;
             }
@@ -160,15 +169,24 @@ public final class Sim {
         x += sx[cursor] * dir;
         y += sy[cursor];
         cursor = (cursor + 1) % steps;
+        for (float[] h : level.holes) {
+            if (h.length < 4) continue;
+            float dx = h[0] - x, dy = h[1] - y, d = hypot(dx, dy);
+            if (d >= h[3] || d < 1) continue;
+            float k = PULL * (1 - d / h[3]) / d;
+            x += dx * k;
+            y += dy * k;
+        }
         if (x < 0 || x > W) {
             x = x < 0 ? -x : 2 * W - x;
             dir = -dir;
             if (y > 0 && y < H) listener.onBounce(x, y);
         }
         pushTrail();
+        if (trailLen > Math.max(FLIGHT_TRAIL, steps)) eatTrail(1);
         idle++;
         collide();
-        if (moving && (y < -EXIT || y > H + EXIT || idle > MAX_IDLE_STEPS)) stop(-1);
+        if (moving && (y < -EXIT || y > H + EXIT || idle > Math.max(MAX_IDLE_STEPS, 3 * steps))) stop(-1);
     }
 
     private void collide() {

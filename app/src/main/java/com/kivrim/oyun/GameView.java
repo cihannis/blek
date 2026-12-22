@@ -37,7 +37,7 @@ final class GameView extends View implements Sim.Listener {
     private static final int CHUNKS = 18;
     /** Bölümler baştan düzenlendiği için 1.0 sürümünün kaydı kullanılmaz. */
     private static final String PROGRESS = "tamamlanan2";
-    private static final int COLUMNS = 4;
+    private static final int COLUMNS = 6;
 
     private final Sounds sounds;
     private final SharedPreferences prefs;
@@ -241,7 +241,9 @@ final class GameView extends View implements Sim.Listener {
         lostAge = 0;
         hitHole = hole;
         losses++;
-        result = hole >= 0 ? "Kara delik ışığı yuttu, etrafından dolan"
+        result = sim.crossedStar && sim.litCount == 0 && hole < 0
+                ? "Yıldızlar çizerken değil, ışık uçarken uyanır"
+                : hole >= 0 ? "Kara delik ışığı yuttu, etrafından dolan"
                 : sim.lit.length == 1 ? "Işık yıldıza ulaşmadı, tekrar dene"
                 : sim.litCount + "/" + sim.lit.length + " yıldız uyandı, hepsini tek çizgide uyandır";
         if (hole < 0) {
@@ -379,9 +381,9 @@ final class GameView extends View implements Sim.Listener {
         backBtn.set(6 * dp, top, 6 * dp + b, top + b);
         hintBtn.set(w - 6 * dp - b, top, w - 6 * dp, top + b);
 
-        float gw = Math.min(w - 40 * dp, 420 * dp), playY = insetTop + usable * 0.40f;
+        float gw = Math.min(w - 40 * dp, 420 * dp), playY = insetTop + usable * 0.375f;
         playBtn.set((w - gw) / 2 + 8 * dp, playY, (w + gw) / 2 - 8 * dp, playY + 56 * dp);
-        float cell = gw / COLUMNS, rowH = Math.min(cell, usable * 0.13f), gridY = playBtn.bottom + 16 * dp;
+        float cell = gw / COLUMNS, rowH = Math.min(cell, usable * 0.095f), gridY = playBtn.bottom + 16 * dp;
         for (int i = 0; i < cards.length; i++) {
             int row = i / COLUMNS, inRow = Math.min(COLUMNS, cards.length - row * COLUMNS);
             float left = (w - inRow * cell) / 2 + i % COLUMNS * cell;
@@ -507,7 +509,7 @@ final class GameView extends View implements Sim.Listener {
                 line.setStrokeWidth(2 * dp);
                 c.drawCircle(x, y, rad, line);
             }
-            label(c, String.valueOf(i + 1), x, y + 7 * dp, 20 * dp, done ? BG_TOP : open ? INK : alpha(MUTED, 0.6f), medium, r.width());
+            label(c, String.valueOf(i + 1), x, y + 6 * dp, 17 * dp, done ? BG_TOP : open ? INK : alpha(MUTED, 0.6f), medium, r.width());
         }
         label(c, sounds.enabled ? "Ses: Açık" : "Ses: Kapalı", cx, soundBtn.centerY() + 6 * dp, 16 * dp, INK, null, w);
     }
@@ -578,6 +580,17 @@ final class GameView extends View implements Sim.Listener {
     private void drawHole(Canvas c, float[] t, int i) {
         boolean fed = i == hitHole && sim.state == Sim.State.LOST && lostAge < 0.7f;
         float pulse = fed ? (float) Math.sin(lostAge / 0.7f * Math.PI) : 0;
+        if (t.length > 3) {
+            // Çekim alanı: merkeze doğru daralan halkalar
+            fill.setColor(alpha(0xFF8A4BFF, 0.07f));
+            c.drawCircle(t[0], t[1], t[3], fill);
+            line.setStrokeWidth(3);
+            for (int k = 0; k < 3; k++) {
+                float u = (time * 0.22f + k / 3f) % 1;
+                line.setColor(alpha(0xFFB79BFF, 0.55f * (float) Math.sin(u * Math.PI)));
+                c.drawCircle(t[0], t[1], t[3] + (t[2] * 1.3f - t[3]) * u, line);
+            }
+        }
         c.save();
         c.translate(t[0], t[1]);
         c.scale(t[2] * (1 + 0.12f * pulse), t[2] * (1 + 0.12f * pulse));
@@ -672,7 +685,9 @@ final class GameView extends View implements Sim.Listener {
     private void drawTrail(Canvas c) {
         int n = sim.trailLen;
         if (n < 2) return;
-        int per = Math.max(2, (int) Math.ceil(Sim.TRAIL / (float) CHUNKS));
+        int per = (int) Math.ceil(Math.max(n, 340) / (float) CHUNKS);
+        // Çizerken çizginin başı da rahatça görünsün.
+        float dim = sim.state == Sim.State.DRAWING ? 0.5f : 1;
         int used = 0;
         for (int end = n - 1; end > 0 && used < CHUNKS; end -= per, used++) {
             int start = Math.max(0, end - per);
@@ -687,7 +702,7 @@ final class GameView extends View implements Sim.Listener {
         line.setStrokeCap(Paint.Cap.BUTT);
         for (int pass = 0; pass < 4; pass++) {
             for (int j = used - 1; j >= 0; j--) {
-                float f = 1 - j / (float) CHUNKS;
+                float f = 1 - dim * j / CHUNKS;
                 line.setColor(pass < 3 ? alpha(LIGHTS[3], 0.11f * f) : alpha(INK, 0.15f + 0.85f * f));
                 line.setStrokeWidth(pass < 3 ? (58 - 16 * pass) * f : 5 + 11 * f);
                 c.drawPath(chunks[j], line);
@@ -695,6 +710,14 @@ final class GameView extends View implements Sim.Listener {
         }
         line.setStrokeCap(Paint.Cap.ROUND);
         if (sim.moving || sim.state == Sim.State.DRAWING) {
+            float left = 1 - sim.strokeSteps() / (float) Sim.MAX_STEPS;
+            if (sim.state == Sim.State.DRAWING && left < 0.4f) {
+                // Kalan çizim hakkı
+                line.setColor(LIGHTS[0]);
+                line.setStrokeWidth(7);
+                tmpRect.set(sim.x - 70, sim.y - 70, sim.x + 70, sim.y + 70);
+                c.drawArc(tmpRect, -90, 360 * left / 0.4f, false, line);
+            }
             drawGlow(c, sim.x, sim.y, 85, 3, 1);
             drawFlare(c, sim.x, sim.y, 46 + 5 * (float) Math.sin(time * 9), 0xFFE8F3FF);
             fill.setColor(Color.WHITE);

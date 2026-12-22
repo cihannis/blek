@@ -6,6 +6,7 @@ public final class Level {
     public final String tip;
     /** Her satır: x, y, yarıçap. */
     public final float[][] stars;
+    /** Kara delikler: x, y, yarıçap ve isteğe bağlı çekim alanı yarıçapı. */
     public final float[][] holes;
     /** İpucu olarak gösterilen örnek çizim: x0, y0, x1, y1, ... */
     public final float[] solution;

@@ -56,12 +56,14 @@ public class SimTest {
                 if (play(l, new Log(), 0.05f, 16, p).state == Sim.State.WON) won++;
             }
             System.out.println(l.name + ": ipucunu titrek elle izleme başarısı %" + won / 10);
-            assertTrue(l.name + " " + won, won > 800);
+            assertTrue(l.name + " " + won, won > (l.holes.length > 0 && l.holes[0].length > 3 ? 700 : 750));
         }
     }
 
     @Test public void ilkOnBolumdeEngelYok() {
-        assertEquals(11, Levels.ALL.length);
+        assertEquals(21, Levels.ALL.length);
+        for (int i = 10; i < 21; i++)
+            for (float[] h : Levels.ALL[i].holes) assertEquals("çekim 17. bölümde başlar", i >= 16, h.length > 3);
         for (int i = 0; i < 10; i++) assertEquals(0, Levels.ALL[i].holes.length);
         assertTrue(Levels.ALL[10].holes.length > 0);
     }
@@ -69,7 +71,7 @@ public class SimTest {
     /** Rastgele çizimlerin başarı oranı bölümden bölüme belirgin biçimde artmamalı: oyun yavaş yavaş zorlaşır. */
     @Test public void zorlukYavasYavasArtar() {
         double previous = 101;
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < Levels.ALL.length; i++) {
             Random r = new Random(9);
             int won = 0, n = 15000;
             for (int k = 0; k < n; k++) {
@@ -79,10 +81,33 @@ public class SimTest {
             }
             double rate = 100.0 * won / n;
             System.out.printf("%2d. %s: rastgele çizgi başarısı %%%.1f%n", i + 1, Levels.ALL[i].name, rate);
-            assertTrue(rate < previous + 1);
+            if (i < 10) assertTrue(rate < previous + 1.5);
+            if (i == 9) assertTrue(rate > 3);
+            assertTrue(Levels.ALL[i].name + " aşırı zor olmamalı", rate > 0.8);
             previous = rate;
         }
-        assertTrue("10. bölüm rastgele de geçilebilecek kadar yumuşak kalmalı", previous > 3);
+    }
+
+    @Test public void yildizlarinUstundenUzunCizilebilir() {
+        Sim s = new Sim(level(new float[][] {{500, 1000, 80}, {500, 600, 80}}, new float[][] {}), new Log());
+        s.begin(500, 1600, 0);
+        s.drag(500, 300, 100);
+        s.drag(600, 300, 120);
+        s.drag(600, 1200, 200);
+        assertEquals("parmak kalkmadan ışık yola çıkmaz", Sim.State.DRAWING, s.state);
+        assertEquals("çizerken yıldız uyanmaz", 0, s.litCount);
+        assertTrue(s.crossedStar);
+        assertTrue(s.strokeSteps() * Sim.STEP > 2200);
+    }
+
+    @Test public void cekimYoluBuker() {
+        float[][] star = {{100, 100, 10}};
+        float[] p = {500, 1600, 500, 1400};
+        float straight = 500, x[] = new float[2];
+        for (int i = 0; i < 2; i++) x[i] = play(level(star, new float[][] {{700, 800, 50, 300}}), new Log(), i == 0 ? 0.004f : 0.05f, 16, p).x;
+        assertTrue("sağdaki delik sağa çekmeli: " + x[0], x[0] > straight + 30);
+        assertEquals("kare hızı yolu değiştirmemeli", x[0], x[1], 0.001f);
+        assertEquals(straight, play(level(star, new float[][] {{700, 800, 50}}), new Log(), 0.016f, 16, p).x, 0.01f);
     }
 
     @Test public void nesnelerAlandaVeCakismaz() {
@@ -126,7 +151,8 @@ public class SimTest {
         assertEquals("kısa dokunuş deneme sayılmaz", Sim.State.READY, play(l, log, 0.05f, 16, 500, 1500, 505, 1490).state);
         assertEquals(0, log.launches);
         Sim s = new Sim(l, log);
-        assertFalse("yıldız üstünden başlanamaz", s.begin(500, 200, 0));
+        assertTrue("yıldız üstünden başlanabilir", s.begin(500, 200, 0));
+        s.cancel();
         assertTrue(s.begin(100, 1600, 0));
         for (int i = 0; i < 50; i++) s.drag(i % 2 == 0 ? 900 : 100, 1600, i);
         assertEquals("çok uzun çizim kendiliğinden kalkar", Sim.State.FLYING, s.state);

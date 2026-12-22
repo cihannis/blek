@@ -7,7 +7,7 @@ import os, re, subprocess, sys, time
 PKG = "com.kivrim.oyun"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "build", "emulator")
-COUNT = 11
+COUNT = 21
 SCALE, OFF_Y = 1.08, 84
 
 
@@ -48,7 +48,7 @@ def play(apk, tag):
     print(adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity"))
     time.sleep(8)
     shot(tag + "-menu")
-    adb("shell", "input tap 540 840")
+    adb("shell", "input tap 540 793")
     levels = list(solutions())
     assert len(levels) == COUNT, len(levels)
     for n, pts in enumerate(levels, 1):

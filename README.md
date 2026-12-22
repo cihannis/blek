@@ -8,7 +8,8 @@ bölümler bu projeye özgüdür. Android 8.0 ve üstünde çalışır; internet
 
 ## Bölümler
 
-İlk 10 bölümde engel yoktur; tek yıldızdan başlayıp yavaş yavaş zorlaşır. Kara delikler 11. bölümde başlar.
+İlk 10 bölümde engel yoktur; tek yıldızdan başlayıp yavaş yavaş zorlaşır. Kara delikler 11. bölümde,
+çekim alanları (ışığın yolunu büker) 17. bölümde başlar.
 `SimTest`, bu sıralamayı rastgele çizimlerin başarı oranını ölçerek denetler.
 
 ## Derleme
