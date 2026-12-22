@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kıvrım</string>
-    <color name="gece">#0B1030</color>
+    <color name="gece">#04051A</color>
     <style name="Oyun" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/gece</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

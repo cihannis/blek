@@ -1,14 +1,14 @@
 # Kıvrım
 
 Bir çizgi çiz, parmağını kaldır: ışık aynı hareketi tekrarlayarak yoluna devam etsin.
-Bütün fenerleri yak, dikenlerden uzak dur, duvarlardan sek.
+Uyuyan bütün yıldızları uyandır, kara deliklerden uzak dur, uzayın kenarından sek.
 
 Blek'in "çiz ve bırak" fikrinden esinlenen, Türkçe bir Android oyunu. İsim, görseller, sesler ve
 bölümler bu projeye özgüdür. Android 8.0 ve üstünde çalışır; internet dahil hiçbir izin istemez.
 
 ## Bölümler
 
-İlk 10 bölümde engel yoktur; tek fenerden başlayıp yavaş yavaş zorlaşır. Dikenler 11. bölümde başlar.
+İlk 10 bölümde engel yoktur; tek yıldızdan başlayıp yavaş yavaş zorlaşır. Kara delikler 11. bölümde başlar.
 `SimTest`, bu sıralamayı rastgele çizimlerin başarı oranını ölçerek denetler.
 
 ## Derleme
@@ -26,6 +26,7 @@ anahtarınla imzalamalısın.
 | `Sim.java` | Oyun kuralları (Android'den bağımsız) |
 | `Levels.java` | Bölümler; yeni bölüm eklemek için buraya bak |
 | `GameView.java` | Çizim, menü, dokunma |
+| `Space.java` | Bulutsu ve galaksi görüntüleri |
 | `Sounds.java` | Ses efektleri |
 | `tools/varlik_uret.py` | Sesleri ve simgeyi üretir |
 

@@ -4,20 +4,20 @@ package com.kivrim.oyun;
  * Oyunun kuralları. Android'e bağımlı değildir, bu yüzden masaüstünde test edilebilir.
  *
  * Oyuncu bir çizgi çizer; parmağını kaldırınca çizgi aynı hareketi uç uca tekrarlayarak ilerler.
- * Yan duvarlardan seker, fenerleri yakar, dikene değerse söner. İzlenen yol yalnızca çizimin
+ * Yan duvarlardan seker, yıldızları uyandırır, kara deliğe değerse yutulur. İzlenen yol yalnızca çizimin
  * şekline bağlıdır; hız ve kare süresi sonucu değiştirmez.
  */
 public final class Sim {
     public static final float W = 1000f, H = 1700f;
     /** Çizgi bu uzunlukta eşit adımlara bölünür. */
     public static final float STEP = 6f;
-    /** Fenere bu kadar yaklaşmak yeter; oyuncu lehine cömerttir. */
-    public static final float LANTERN_REACH = 26f;
-    /** Dikenin uçlarını sıyırmak affedilir. */
-    public static final float THORN_REACH = 0f;
+    /** Yıldıza bu kadar yaklaşmak yeter; oyuncu lehine cömerttir. */
+    public static final float STAR_REACH = 26f;
+    /** Kara deliğin parlak diskini sıyırmak affedilir. */
+    public static final float HOLE_REACH = 0f;
     static final int MIN_STEPS = 10;
     static final int MAX_STEPS = 260;
-    /** Yeni fener yakmadan gidilebilecek en uzun yol (adım). Sonsuz döngüleri bitirir. */
+    /** Yeni yıldız uyandırmadan gidilebilecek en uzun yol (adım). Sonsuz döngüleri bitirir. */
     static final int MAX_IDLE_STEPS = 1000;
     static final float EXIT = 120f;
     static final float MIN_SPEED = 750f, MAX_SPEED = 1900f;
@@ -26,11 +26,11 @@ public final class Sim {
 
     public interface Listener {
         void onLaunch();
-        void onLantern(int index, int litCount);
+        void onStar(int index, int litCount);
         void onBounce(float x, float y);
         void onWin();
-        /** @param thorn çarpılan dikenin sırası, çizgi alandan çıktıysa ya da yorulduysa -1 */
-        void onLost(int thorn);
+        /** @param hole yutan kara deliğin sırası, çizgi alandan çıktıysa ya da yorulduysa -1 */
+        void onLost(int hole);
     }
 
     public final Level level;
@@ -58,7 +58,7 @@ public final class Sim {
     public Sim(Level level, Listener listener) {
         this.level = level;
         this.listener = listener;
-        this.lit = new boolean[level.lanterns.length];
+        this.lit = new boolean[level.stars.length];
     }
 
     public int strokeSteps() { return steps; }
@@ -77,7 +77,7 @@ public final class Sim {
         if (state == State.WON || state == State.DRAWING) return false;
         px = clamp(px, 0, W);
         py = clamp(py, 0, H);
-        if (touching(level.lanterns, px, py, LANTERN_REACH) >= 0 || touching(level.thorns, px, py, THORN_REACH) >= 0) return false;
+        if (touching(level.stars, px, py, STAR_REACH) >= 0 || touching(level.holes, px, py, HOLE_REACH) >= 0) return false;
         reset();
         state = State.DRAWING;
         x = px;
@@ -106,7 +106,7 @@ public final class Sim {
             y += uy;
             pushTrail();
             // Parmak bir nesneye varırsa ya da çizgi çok uzarsa ışık kendiliğinden yola çıkar.
-            if (steps == MAX_STEPS || touching(level.lanterns, x, y, LANTERN_REACH) >= 0 || touching(level.thorns, x, y, THORN_REACH) >= 0) {
+            if (steps == MAX_STEPS || touching(level.stars, x, y, STAR_REACH) >= 0 || touching(level.holes, x, y, HOLE_REACH) >= 0) {
                 launch();
                 return;
             }
@@ -173,28 +173,28 @@ public final class Sim {
 
     private void collide() {
         if (state != State.FLYING) return;
-        int t = touching(level.thorns, x, y, THORN_REACH);
+        int t = touching(level.holes, x, y, HOLE_REACH);
         if (t >= 0) {
             stop(t);
             return;
         }
-        int l = touching(level.lanterns, x, y, LANTERN_REACH);
+        int l = touching(level.stars, x, y, STAR_REACH);
         if (l < 0 || lit[l]) return;
         lit[l] = true;
         litCount++;
         idle = 0;
-        listener.onLantern(l, litCount);
+        listener.onStar(l, litCount);
         if (litCount == lit.length) {
             state = State.WON;
             listener.onWin();
         }
     }
 
-    private void stop(int thorn) {
+    private void stop(int hole) {
         moving = false;
         if (state != State.FLYING) return;
         state = State.LOST;
-        listener.onLost(thorn);
+        listener.onLost(hole);
     }
 
     private void pushTrail() {

@@ -28,10 +28,11 @@ def sweep(f0, f1, dur, t):
 
 
 for i, f in enumerate((523.25, 587.33, 698.46, 783.99, 880.0), 1):
-    save(f"nota{i}", 0.9, lambda t: bell(f, t))
+    save(f"nota{i}", 1.4, lambda t: bell(f, t) + .38 * bell(f * 2, t - .16) + .22 * bell(f, t - .32) + .1 * bell(f * 2, t - .5))
 save("birak", 0.25, lambda t: sweep(300, 720, 0.25, t))
 save("sekme", 0.2, lambda t: bell(260, t, 22))
 save("sonus", 0.5, lambda t: sweep(280, 90, 0.5, t) * math.exp(-3 * t))
+save("karadelik", 1.1, lambda t: sweep(210, 28, 1.1, t) * (1 + .5 * math.sin(2 * math.pi * (5 + 14 * t) * t)) + .4 * sweep(640, 60, 1.1, t) * math.exp(-4 * t))
 save("zafer", 1.8, lambda t: sum(bell(f, t - 0.35 - k * 0.11, 3) for k, f in enumerate((523.25, 698.46, 880, 1046.5))))
 
 K = 3  # kenar yumuşatma için büyük çizip küçültme oranı
@@ -48,12 +49,28 @@ def trail(img, width, color):
         d.ellipse((x - r, y - r, x + r, y + r), fill=color)
 
 
-icon = Image.new("RGBA", (S, S), (255, 194, 75, 0))
-trail(icon, 40 * K, (255, 194, 75, 110))
+def flare(d, x, y, r, color):
+    p = []
+    for k in range(4):
+        a, b = k * math.pi / 2, (k + 1) * math.pi / 2
+        for j in range(20):  # iki uç arasında içe bükülen eğri
+            t = j / 20
+            m = .1 * r * 2 * t * (1 - t)
+            p.append((x + r * ((1 - t) ** 2 * math.cos(a) + t * t * math.cos(b)) + m * (math.cos(a) + math.cos(b)),
+                      y + r * ((1 - t) ** 2 * math.sin(a) + t * t * math.sin(b)) + m * (math.sin(a) + math.sin(b))))
+    d.polygon(p, fill=color)
+
+
+icon = Image.new("RGBA", (S, S), (124, 160, 255, 0))
+trail(icon, 44 * K, (124, 140, 255, 130))
 ex, ey = pts[-1]
-ImageDraw.Draw(icon).ellipse((ex - 46 * K, ey - 46 * K, ex + 46 * K, ey + 46 * K), fill=(255, 194, 75, 170))
-icon = icon.filter(ImageFilter.GaussianBlur(14 * K))
-trail(icon, 18 * K, (255, 244, 214, 255))
-ImageDraw.Draw(icon).ellipse((ex - 24 * K, ey - 24 * K, ex + 24 * K, ey + 24 * K), fill=(255, 194, 75, 255))
+ImageDraw.Draw(icon).ellipse((ex - 58 * K, ey - 58 * K, ex + 58 * K, ey + 58 * K), fill=(255, 194, 75, 190))
+icon = icon.filter(ImageFilter.GaussianBlur(16 * K))
+trail(icon, 16 * K, (226, 236, 255, 255))
+d = ImageDraw.Draw(icon)
+flare(d, ex, ey, 74 * K, (255, 214, 120, 255))
+d.ellipse((ex - 21 * K, ey - 21 * K, ex + 21 * K, ey + 21 * K), fill=(255, 250, 235, 255))
+for x, y, r in ((132, 150, 13), (300, 306, 16), (166, 322, 8), (212, 116, 7), (318, 250, 6)):
+    flare(d, x * K, y * K, r * K, (200, 214, 255, 230))
 os.makedirs(os.path.join(RES, "mipmap-xxxhdpi"), exist_ok=True)
 icon.resize((432, 432), Image.LANCZOS).save(os.path.join(RES, "mipmap-xxxhdpi", "ic_on.png"))

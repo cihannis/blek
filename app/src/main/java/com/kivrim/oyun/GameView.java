@@ -2,16 +2,18 @@ package com.kivrim.oyun;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
-import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.view.HapticFeedbackConstants;
@@ -26,12 +28,12 @@ import java.util.Random;
 final class GameView extends View implements Sim.Listener {
     enum Screen { MENU, GAME }
 
-    private static final int BG_TOP = 0xFF0B1030, BG_BOTTOM = 0xFF241B4B;
-    private static final int INK = 0xFFFFF4D6, MUTED = 0xFFA9A8CF, THORN = 0xFFFF5C7A;
+    private static final int BG_TOP = Space.TOP;
+    private static final int INK = 0xFFFFF4D6, MUTED = 0xFFA9A8CF, HOLE = 0xFFFF6A3D;
     private static final int[] LIGHTS = {0xFFFFC24B, 0xFFFF8F6B, 0xFF6FE3B4, 0xFF7CC8FF, 0xFFC79BFF};
     /** İpucu düğmesinin çıkması için gereken başarısız deneme. */
     static final int HINT_AFTER = 1;
-    private static final float WIN_PANEL_DELAY = 1.1f;
+    private static final float WIN_PANEL_DELAY = 1.9f;
     private static final int CHUNKS = 18;
     /** Bölümler baştan düzenlendiği için 1.0 sürümünün kaydı kullanılmaz. */
     private static final String PROGRESS = "tamamlanan2";
@@ -52,7 +54,7 @@ final class GameView extends View implements Sim.Listener {
 
     // Yerleşim
     float scale = 1, offX, offY;
-    private int insetTop, insetBottom;
+    private int insetTop, insetBottom, width, height;
     final RectF backBtn = new RectF(), hintBtn = new RectF(), soundBtn = new RectF(), playBtn = new RectF();
     final RectF nextBtn = new RectF(), againBtn = new RectF();
     final RectF[] cards = new RectF[Levels.ALL.length];
@@ -62,7 +64,7 @@ final class GameView extends View implements Sim.Listener {
     private long lastFrame;
     private float time, screenAge, winAge, lostAge, hintAge;
     private float[] litAge;
-    private int hitThorn = -1;
+    private int hitHole = -1;
     private float wallFlash, wallY;
     private boolean wallRight;
     private int pointerId = -1;
@@ -76,15 +78,27 @@ final class GameView extends View implements Sim.Listener {
     private final int[] pc = new int[SPARKS];
     private int nextSpark;
     private final Random random = new Random(7);
-    private final float[] stars = new float[90 * 3];
+    private final float[] dust = new float[90 * 3];
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint bg = new Paint();
+    private final Paint bitmap = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint disk = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF tmpRect = new RectF();
+    private Bitmap sky, galaxy;
+    private int skyIndex = -1;
+    private float shed;
+    private final Matrix diskTurn = new Matrix();
+    private final SweepGradient diskShader = new SweepGradient(0, 0,
+            new int[] {0xF0FFE0B0, 0xD0FF8A3D, 0x60C0306A, 0xC0FF7038, 0xF0FFE0B0}, null);
+    private final RadialGradient holeGlow = new RadialGradient(0, 0, 2.4f,
+            new int[] {0xB0FF6A3D, 0x90FF5A3A, 0x30A02A80, 0x00A02A80}, new float[] {0, 0.38f, 0.65f, 1}, Shader.TileMode.CLAMP);
+    private final Path flare = new Path();
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RadialGradient[] glows = new RadialGradient[LIGHTS.length];
-    private final Path tmp = new Path(), spikes = new Path();
+    private final RadialGradient[] cores = new RadialGradient[LIGHTS.length];
+    private final Path tmp = new Path();
     private final Path[] chunks = new Path[CHUNKS];
     private final DashPathEffect dash = new DashPathEffect(new float[] {4, 22}, 0);
     private final Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
@@ -99,22 +113,24 @@ final class GameView extends View implements Sim.Listener {
         sounds.enabled = prefs.getBoolean("ses", true);
         for (int i = 0; i < cards.length; i++) cards[i] = new RectF();
         for (int i = 0; i < CHUNKS; i++) chunks[i] = new Path();
-        for (int i = 0; i < stars.length; i++) stars[i] = random.nextFloat();
+        for (int i = 0; i < dust.length; i++) dust[i] = random.nextFloat();
         for (int i = 0; i < LIGHTS.length; i++) {
             int c = LIGHTS[i];
             glows[i] = new RadialGradient(0, 0, 1, new int[] {alpha(c, 0.75f), alpha(c, 0.22f), alpha(c, 0)},
                     new float[] {0, 0.45f, 1}, Shader.TileMode.CLAMP);
+            cores[i] = new RadialGradient(0, 0, 1, new int[] {Color.WHITE, Color.WHITE, c, c},
+                    new float[] {0, 0.3f, 0.8f, 1}, Shader.TileMode.CLAMP);
         }
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeJoin(Paint.Join.ROUND);
-        for (int i = 0; i < 22; i++) {
-            double a = Math.PI * i / 11, r = i % 2 == 0 ? 1 : 0.62;
-            float sx = (float) (Math.cos(a) * r), sy = (float) (Math.sin(a) * r);
-            if (i == 0) spikes.moveTo(sx, sy);
-            else spikes.lineTo(sx, sy);
-        }
-        spikes.close();
+        flare.moveTo(0, -1);
+        flare.cubicTo(0.05f, -0.16f, 0.16f, -0.05f, 1, 0);
+        flare.cubicTo(0.16f, 0.05f, 0.05f, 0.16f, 0, 1);
+        flare.cubicTo(-0.05f, 0.16f, -0.16f, 0.05f, -1, 0);
+        flare.cubicTo(-0.16f, -0.05f, -0.05f, -0.16f, 0, -1);
+        flare.close();
+        disk.setStyle(Paint.Style.STROKE);
         setContentDescription("Kıvrım oyun alanı");
     }
 
@@ -143,7 +159,7 @@ final class GameView extends View implements Sim.Listener {
         result = null;
         hasLast = false;
         pointerId = -1;
-        hitThorn = -1;
+        hitHole = -1;
         java.util.Arrays.fill(life, 0);
         float[] s = sim.level.solution;
         hint.rewind();
@@ -158,9 +174,18 @@ final class GameView extends View implements Sim.Listener {
         hintAge = 0;
     }
 
+    /** Menünün ve her bölümün bulutsusu ayrıdır; yalnızca değişince yeniden üretilir. */
+    private void paintSky() {
+        int index = screen == Screen.MENU ? 0 : levelIndex + 1;
+        if (width == 0 || index == skyIndex) return;
+        skyIndex = index;
+        sky = Space.nebula(width, height, index);
+    }
+
     private void show(Screen s) {
         screen = s;
         screenAge = 0;
+        paintSky();
     }
 
     /** @return geri tuşu oyun içinde kullanıldıysa true */
@@ -187,11 +212,11 @@ final class GameView extends View implements Sim.Listener {
         sounds.launch();
     }
 
-    @Override public void onLantern(int index, int litCount) {
+    @Override public void onStar(int index, int litCount) {
         litAge[index] = 0;
-        float[] l = sim.level.lanterns[index];
+        float[] l = sim.level.stars[index];
         burst(l[0], l[1], l[2], LIGHTS[index % LIGHTS.length], 16);
-        sounds.lantern(litCount);
+        sounds.star(litCount);
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
     }
 
@@ -212,16 +237,17 @@ final class GameView extends View implements Sim.Listener {
         sounds.win();
     }
 
-    @Override public void onLost(int thorn) {
+    @Override public void onLost(int hole) {
         lostAge = 0;
-        hitThorn = thorn;
+        hitHole = hole;
         losses++;
-        result = thorn >= 0 ? "Dikene çarptın, etrafından dolan"
-                : sim.lit.length == 1 ? "Işık fenere ulaşmadı, tekrar dene"
-                : sim.litCount + "/" + sim.lit.length + " fener yandı, hepsini tek çizgide yak";
-        sounds.lose();
-        if (thorn >= 0) {
-            burst(sim.x, sim.y, 4, THORN, 14);
+        result = hole >= 0 ? "Kara delik ışığı yuttu, etrafından dolan"
+                : sim.lit.length == 1 ? "Işık yıldıza ulaşmadı, tekrar dene"
+                : sim.litCount + "/" + sim.lit.length + " yıldız uyandı, hepsini tek çizgide uyandır";
+        if (hole < 0) {
+            sounds.lose();
+        } else {
+            sounds.hole();
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         }
     }
@@ -230,14 +256,18 @@ final class GameView extends View implements Sim.Listener {
         for (int i = 0; i < n; i++) {
             double a = random.nextFloat() * 2 * Math.PI;
             float v = 90 + random.nextFloat() * 260, c = (float) Math.cos(a), s = (float) Math.sin(a);
-            int k = nextSpark++ % SPARKS;
-            px[k] = x + c * r;
-            py[k] = y + s * r;
-            vx[k] = c * v;
-            vy[k] = s * v;
-            life[k] = 0.6f + random.nextFloat() * 0.5f;
-            pc[k] = color;
+            spark(x + c * r, y + s * r, c * v, s * v, 0.6f + random.nextFloat() * 0.5f, color);
         }
+    }
+
+    private void spark(float x, float y, float dx, float dy, float seconds, int color) {
+        int k = nextSpark++ % SPARKS;
+        px[k] = x;
+        py[k] = y;
+        vx[k] = dx;
+        vy[k] = dy;
+        life[k] = seconds;
+        pc[k] = color;
     }
 
     // ---- Dokunma ----
@@ -281,7 +311,7 @@ final class GameView extends View implements Sim.Listener {
             if (soundBtn.contains(x, y)) {
                 sounds.enabled = !sounds.enabled;
                 prefs.edit().putBoolean("ses", sounds.enabled).apply();
-                sounds.lantern(1);
+                sounds.star(1);
             }
             return;
         }
@@ -331,7 +361,13 @@ final class GameView extends View implements Sim.Listener {
 
     private void layoutUi(int w, int h) {
         if (w == 0 || h == 0) return;
-        bg.setShader(new LinearGradient(0, 0, 0, h, BG_TOP, BG_BOTTOM, Shader.TileMode.CLAMP));
+        if (sky == null || width != w || height != h) {
+            width = w;
+            height = h;
+            galaxy = Space.galaxy(Math.min(768, Math.round(Math.min(w * 0.88f, 330 * dp))));
+            skyIndex = -1;
+            paintSky();
+        }
         float usable = h - insetTop - insetBottom;
         scale = Math.min(w / Sim.W, usable / Sim.H);
         offX = (w - Sim.W * scale) / 2;
@@ -380,9 +416,13 @@ final class GameView extends View implements Sim.Listener {
         for (int i = 0; i < litAge.length; i++) litAge[i] += dt;
         wallFlash = Math.max(0, wallFlash - dt * 2.2f);
         sim.update(dt);
+        if (sim.moving && (shed += dt) > 0.022f) {
+            shed = 0;
+            spark(sim.x, sim.y, (random.nextFloat() - 0.5f) * 70, (random.nextFloat() - 0.5f) * 70, 0.35f + random.nextFloat() * 0.4f, 0xFFCFE4FF);
+        }
         if (!sim.moving && (sim.state == Sim.State.LOST || sim.state == Sim.State.WON))
             sim.eatTrail(Math.max(1, Math.round(dt * 700)));
-        // Fenerler söner ki ilerleme korunuyor sanılmasın.
+        // Yıldızlar söner ki ilerleme korunuyor sanılmasın.
         if (sim.state == Sim.State.LOST && sim.trailLen == 0 && lostAge > 0.9f) sim.reset();
         for (int i = 0; i < SPARKS; i++) {
             if (life[i] <= 0) continue;
@@ -396,11 +436,18 @@ final class GameView extends View implements Sim.Listener {
 
     void render(Canvas c) {
         int w = getWidth(), h = getHeight();
-        c.drawRect(0, 0, w, h, bg);
-        for (int i = 0; i < stars.length; i += 3) {
-            float tw = 0.25f + 0.2f * (float) Math.sin(time * (0.6f + stars[i + 2]) + i);
-            fill.setColor(alpha(Color.WHITE, tw));
-            c.drawCircle(stars[i] * w, stars[i + 1] * h, (0.5f + stars[i + 2]) * dp, fill);
+        if (sky == null || w == 0) return;
+        tmpRect.set(0, 0, w, h);
+        c.drawBitmap(sky, null, tmpRect, bitmap);
+        for (int i = 0; i < dust.length; i += 3) {
+            float tw = 0.35f + 0.3f * (float) Math.sin(time * (0.6f + 1.4f * dust[i + 2]) + i);
+            float x = dust[i] * w, y = (dust[i + 1] + time * 0.0012f * (0.3f + dust[i + 2])) % 1 * h;
+            if (i % 27 == 0) {
+                drawFlare(c, x, y, (4 + 5 * dust[i + 2]) * dp * (0.7f + tw), alpha(0xFFDCE4FF, tw));
+            } else {
+                fill.setColor(alpha(Color.WHITE, tw));
+                c.drawCircle(x, y, (0.4f + 0.9f * dust[i + 2]) * dp, fill);
+            }
         }
         if (screen == Screen.MENU) drawMenu(c, w);
         else drawGame(c, w, h);
@@ -410,23 +457,32 @@ final class GameView extends View implements Sim.Listener {
 
     private void drawMenu(Canvas c, int w) {
         float cx = w / 2f, titleY = playBtn.top - 78 * dp;
-        // Başlığın üstünde kendini tekrarlayan bir kıvrım
-        float span = Math.min(w * 0.62f, 300 * dp), base = titleY - 82 * dp;
-        tmp.rewind();
-        float phase = time * 0.9f, headX = 0, headY = 0;
-        for (int i = 0; i <= 120; i++) {
-            float u = i / 120f;
-            double a = u * 6 * Math.PI - phase * 2;
-            headX = cx - span / 2 + u * span + (float) Math.cos(a) * 20 * dp;
-            headY = base + (float) Math.sin(a) * 22 * dp;
-            if (i == 0) tmp.moveTo(headX, headY);
-            else tmp.lineTo(headX, headY);
+        float r0 = Math.min(w * 0.44f, 165 * dp), gy = titleY - 98 * dp;
+        c.save();
+        c.translate(cx, gy);
+        c.rotate(-16);
+        c.scale(1, 0.46f);
+        c.save();
+        c.rotate(time * 5);
+        tmpRect.set(-r0, -r0, r0, r0);
+        c.drawBitmap(galaxy, null, tmpRect, bitmap);
+        c.restore();
+        // Galaksinin çevresinde dolanan kuyruklu yıldız
+        for (int k = 26; k >= 0; k--) {
+            double a = time * 0.8 - k * 0.035;
+            float f = 1 - k / 27f, x = (float) Math.cos(a) * r0 * 0.93f, y = (float) Math.sin(a) * r0 * 0.93f;
+            c.save();
+            c.translate(x, y);
+            c.scale(1, 1 / 0.46f);
+            if (k == 0) drawGlow(c, 0, 0, 18 * dp, 3, 1);
+            fill.setColor(alpha(k == 0 ? Color.WHITE : 0xFFCFE4FF, f));
+            c.drawCircle(0, 0, (0.6f + 2.4f * f) * dp, fill);
+            c.restore();
         }
-        strokeGlow(c, tmp, LIGHTS[0], 1, 3 * dp);
-        drawGlow(c, headX, headY, 26 * dp, 0, 1);
+        c.restore();
 
-        label(c, "Kıvrım", cx, titleY, 52 * dp, INK, light, w);
-        label(c, "Çiz, bırak, ışık yoluna devam etsin", cx, titleY + 34 * dp, 16 * dp, MUTED, null, w - 32 * dp);
+        label(c, "Kıvrım", cx, titleY, 48 * dp, INK, light, w);
+        label(c, "Işığı çiz, yıldızları uyandır", cx, titleY + 32 * dp, 16 * dp, MUTED, null, w - 32 * dp);
 
         int next = nextLevel();
         fill.setColor(LIGHTS[0]);
@@ -441,6 +497,7 @@ final class GameView extends View implements Sim.Listener {
             float x = r.centerX(), y = r.centerY(), rad = Math.min(r.width(), r.height()) * 0.36f;
             if (done) {
                 drawGlow(c, x, y, rad * 1.9f, ci, 0.8f);
+                drawFlare(c, x, y, rad * 1.4f, alpha(LIGHTS[ci], 0.8f));
                 fill.setColor(LIGHTS[ci]);
                 c.drawCircle(x, y, rad, fill);
             } else {
@@ -461,8 +518,9 @@ final class GameView extends View implements Sim.Listener {
         c.scale(scale, scale);
         drawWalls(c, h);
         Level lv = sim.level;
-        for (int i = 0; i < lv.thorns.length; i++) drawThorn(c, lv.thorns[i], i);
-        for (int i = 0; i < lv.lanterns.length; i++) drawLantern(c, lv.lanterns[i], i);
+        if (sim.state == Sim.State.WON) drawConstellation(c);
+        for (int i = 0; i < lv.holes.length; i++) drawHole(c, lv.holes[i], i);
+        for (int i = 0; i < lv.stars.length; i++) drawStar(c, lv.stars[i], i);
         boolean idle = sim.state == Sim.State.READY || sim.state == Sim.State.LOST;
         if (hasLast && idle) dashed(c, lastStroke, INK, 0.38f);
         if (hintOn && idle && sim.trailLen == 0) drawHint(c);
@@ -491,47 +549,99 @@ final class GameView extends View implements Sim.Listener {
         }
     }
 
-    private void drawLantern(Canvas c, float[] l, int i) {
+    private void drawStar(Canvas c, float[] l, int i) {
         int ci = i % LIGHTS.length, col = LIGHTS[ci];
         float r = l[2];
         if (sim.lit[i]) {
             float a = litAge[i], pop = 1 + 0.25f * (float) (Math.exp(-5 * a) * Math.cos(14 * a));
-            drawGlow(c, l[0], l[1], r * 2.4f, ci, 1);
-            fill.setColor(col);
-            c.drawCircle(l[0], l[1], r * pop, fill);
-            fill.setColor(alpha(Color.WHITE, 0.55f));
-            c.drawCircle(l[0], l[1], r * 0.45f * pop, fill);
+            float grow = Math.min(1, a * 5), twinkle = 1 + 0.07f * (float) Math.sin(time * 3 + i * 2);
+            drawGlow(c, l[0], l[1], r * 2.6f, ci, 1);
+            drawFlare(c, l[0], l[1], r * 2.1f * grow * twinkle, alpha(col, 0.8f));
+            drawOrb(c, cores[ci], l[0], l[1], r * 0.85f * pop, 1);
             if (a < 0.7f) {
                 line.setColor(alpha(col, 1 - a / 0.7f));
                 line.setStrokeWidth(6 * (1 - a / 0.7f) + 1);
                 c.drawCircle(l[0], l[1], r * (1 + 2.2f * a), line);
             }
         } else {
+            // Uyuyan yıldız: dokunma alanını gösteren halka ve ortasında sönük bir pırıltı.
             float breathe = 0.5f + 0.5f * (float) Math.sin(time * 1.8f + i * 1.3f);
-            fill.setColor(alpha(col, 0.14f + 0.08f * breathe));
-            c.drawCircle(l[0], l[1], r, fill);
-            line.setColor(col);
-            line.setStrokeWidth(5);
-            c.drawCircle(l[0], l[1], r - 2.5f, line);
-            fill.setColor(alpha(col, 0.75f));
-            c.drawCircle(l[0], l[1], r * 0.16f, fill);
+            drawGlow(c, l[0], l[1], r, ci, 0.30f + 0.15f * breathe);
+            line.setColor(alpha(col, 0.9f));
+            line.setStrokeWidth(4.5f);
+            c.drawCircle(l[0], l[1], r - 2.25f, line);
+            drawFlare(c, l[0], l[1], r * (0.42f + 0.1f * breathe), alpha(col, 0.9f));
         }
     }
 
-    private void drawThorn(Canvas c, float[] t, int i) {
-        float shake = 0;
-        if (i == hitThorn && sim.state == Sim.State.LOST && lostAge < 0.4f)
-            shake = (float) Math.sin(lostAge * 70) * 10 * (1 - lostAge / 0.4f);
+    /** Kara delik: ışıklı toplanma diski, foton halkası ve içe akan toz. */
+    private void drawHole(Canvas c, float[] t, int i) {
+        boolean fed = i == hitHole && sim.state == Sim.State.LOST && lostAge < 0.7f;
+        float pulse = fed ? (float) Math.sin(lostAge / 0.7f * Math.PI) : 0;
         c.save();
-        c.translate(t[0] + shake, t[1]);
-        c.rotate(time * 12 * (i % 2 == 0 ? 1 : -1));
-        c.scale(t[2], t[2]);
-        fill.setColor(0xFF150A1E);
-        c.drawPath(spikes, fill);
-        line.setColor(THORN);
-        line.setStrokeWidth(0.09f);
-        c.drawPath(spikes, line);
+        c.translate(t[0], t[1]);
+        c.scale(t[2] * (1 + 0.12f * pulse), t[2] * (1 + 0.12f * pulse));
+        glow.setShader(holeGlow);
+        glow.setAlpha(255);
+        c.drawCircle(0, 0, 2.4f, glow);
+        drawDisk(c, i, 180);
+        fill.setColor(Color.BLACK);
+        c.drawCircle(0, 0, 0.88f, fill);
+        line.setColor(alpha(HOLE, 0.45f + 0.5f * pulse));
+        line.setStrokeWidth(0.22f);
+        c.drawCircle(0, 0, 0.93f, line);
+        line.setColor(0xFFFFE3C4);
+        line.setStrokeWidth(0.07f);
+        c.drawCircle(0, 0, 0.92f, line);
+        drawDisk(c, i, 0);
         c.restore();
+        if (fed && lostAge < 0.55f) drawSwallowed(c, t);
+    }
+
+    /** Diskin arka (180) ya da ön (0) yarısı. */
+    private void drawDisk(Canvas c, int i, int from) {
+        c.save();
+        c.rotate(-20);
+        c.scale(1, 0.34f);
+        diskTurn.setRotate(time * 80 + i * 70);
+        diskShader.setLocalMatrix(diskTurn);
+        disk.setShader(diskShader);
+        disk.setStrokeWidth(0.42f);
+        c.drawArc(-1.36f, -1.36f, 1.36f, 1.36f, from, 180, false, disk);
+        for (int k = 0; k < 12; k++) {
+            float u = (time * 0.35f + k / 12f + i * 0.13f) % 1;
+            double a = k * 2.4 + u * 6;
+            float d = 2.3f - 1.1f * u, y = (float) Math.sin(a) * d;
+            if (y > 0 != (from == 0)) continue;
+            fill.setColor(alpha(0xFFFFC98A, u * 0.9f));
+            c.drawCircle((float) Math.cos(a) * d, y, 0.05f, fill);
+        }
+        c.restore();
+    }
+
+    /** Kuyruklu yıldız deliğin çevresinde dönerek içine düşer. */
+    private void drawSwallowed(Canvas c, float[] t) {
+        double a0 = Math.atan2(sim.y - t[1], sim.x - t[0]);
+        for (int k = 0; k < 10; k++) {
+            float u = lostAge / 0.55f - k * 0.035f;
+            if (u < 0) break;
+            double a = a0 + u * u * 9;
+            float d = t[2] * (1 - u);
+            fill.setColor(alpha(INK, (1 - k / 10f) * (1 - u * 0.5f)));
+            c.drawCircle(t[0] + (float) Math.cos(a) * d, t[1] + (float) Math.sin(a) * d, 12 * (1 - u) * (1 - k / 14f) + 1, fill);
+        }
+    }
+
+    /** Bölüm bitince yanan yıldızlar sırayla birleşip takımyıldız olur. */
+    private void drawConstellation(Canvas c) {
+        float[][] s = sim.level.stars;
+        float reach = (winAge - 0.2f) / 1.1f * (s.length - 1);
+        line.setStrokeWidth(4);
+        line.setColor(alpha(INK, 0.75f));
+        for (int i = 0; i < s.length - 1 && reach > i; i++) {
+            float u = Math.min(1, reach - i);
+            c.drawLine(s[i][0], s[i][1], s[i][0] + (s[i + 1][0] - s[i][0]) * u, s[i][1] + (s[i + 1][1] - s[i][1]) * u, line);
+        }
     }
 
     private void dashed(Canvas c, Path p, int color, float a) {
@@ -578,14 +688,15 @@ final class GameView extends View implements Sim.Listener {
         for (int pass = 0; pass < 4; pass++) {
             for (int j = used - 1; j >= 0; j--) {
                 float f = 1 - j / (float) CHUNKS;
-                line.setColor(pass < 3 ? alpha(LIGHTS[0], 0.09f * f) : alpha(INK, 0.15f + 0.85f * f));
+                line.setColor(pass < 3 ? alpha(LIGHTS[3], 0.11f * f) : alpha(INK, 0.15f + 0.85f * f));
                 line.setStrokeWidth(pass < 3 ? (58 - 16 * pass) * f : 5 + 11 * f);
                 c.drawPath(chunks[j], line);
             }
         }
         line.setStrokeCap(Paint.Cap.ROUND);
         if (sim.moving || sim.state == Sim.State.DRAWING) {
-            drawGlow(c, sim.x, sim.y, 60, 0, 1);
+            drawGlow(c, sim.x, sim.y, 85, 3, 1);
+            drawFlare(c, sim.x, sim.y, 46 + 5 * (float) Math.sin(time * 9), 0xFFE8F3FF);
             fill.setColor(Color.WHITE);
             c.drawCircle(sim.x, sim.y, 13, fill);
         }
@@ -614,7 +725,7 @@ final class GameView extends View implements Sim.Listener {
         c.drawColor(alpha(BG_TOP, 0.86f * a));
         boolean last = levelIndex + 1 == Levels.ALL.length;
         float y = nextBtn.top - 96 * dp;
-        label(c, last ? "Gece aydınlandı" : "Harika!", w / 2f, y, 40 * dp, alpha(INK, a), light, w - 40 * dp);
+        label(c, last ? "Galaksi aydınlandı" : "Harika!", w / 2f, y, 40 * dp, alpha(INK, a), light, w - 40 * dp);
         String sub = attempts == 1 ? "İlk denemede başardın" : attempts + " denemede başardın";
         label(c, last ? "Bütün bölümleri tamamladın · " + sub.toLowerCase(new java.util.Locale("tr")) : sub,
                 w / 2f, y + 36 * dp, 16 * dp, alpha(MUTED, a), null, w - 40 * dp);
@@ -639,27 +750,30 @@ final class GameView extends View implements Sim.Listener {
     }
 
     private void drawGlow(Canvas c, float x, float y, float r, int light, float a) {
+        drawOrb(c, glows[light], x, y, r, a);
+    }
+
+    private void drawOrb(Canvas c, RadialGradient shader, float x, float y, float r, float a) {
         c.save();
         c.translate(x, y);
         c.scale(r, r);
-        glow.setShader(glows[light]);
+        glow.setShader(shader);
         glow.setAlpha(Math.round(255 * a));
         c.drawCircle(0, 0, 1, glow);
         c.restore();
     }
 
-    private void strokeGlow(Canvas c, Path p, int color, float a, float width) {
-        line.setColor(alpha(color, 0.09f * a));
-        for (int k = 6; k >= 3; k--) {
-            line.setStrokeWidth(width * k * 0.9f);
-            c.drawPath(p, line);
-        }
-        line.setColor(alpha(INK, a));
-        line.setStrokeWidth(width);
-        c.drawPath(p, line);
+    /** Dört kollu yıldız parıltısı. */
+    private void drawFlare(Canvas c, float x, float y, float r, int color) {
+        c.save();
+        c.translate(x, y);
+        c.scale(r, r);
+        fill.setColor(color);
+        c.drawPath(flare, fill);
+        c.restore();
     }
 
-    private static int alpha(int color, float a) {
+    static int alpha(int color, float a) {
         int v = Math.round(255 * Math.max(0, Math.min(1, a)));
         return color & 0xFFFFFF | v << 24;
     }

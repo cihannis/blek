@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 35, qualifiers = "w411dp-h914dp-420dpi")
 public class AppTest {
-    private static final int DIKENLI = 10;
+    private static final int KARA_DELIKLI = 10;
     private GameView v;
     private long t = 1000;
     private ActivityController<MainActivity> ctl;
@@ -80,7 +80,10 @@ public class AppTest {
             touch(MotionEvent.ACTION_UP, 0, 0);
             run(0.7f);
             shot("4-bolum" + (l + 1) + "-ucus");
-            run(8);
+            for (int k = 0; k < 600 && v.sim.state != Sim.State.WON; k++) v.advance(1 / 60f);
+            run(1.4f);
+            shot("5-bolum" + (l + 1) + "-takimyildiz");
+            run(4);
             assertEquals(Sim.State.WON, v.sim.state);
             assertEquals(l + 1, v.completed);
             shot("5-bolum" + (l + 1) + "-kazandi");
@@ -96,19 +99,20 @@ public class AppTest {
 
     @Test public void kaybetmeVeIpucu() throws Exception {
         start();
-        v.completed = DIKENLI;
-        v.openLevel(DIKENLI);
+        v.completed = KARA_DELIKLI;
+        v.openLevel(KARA_DELIKLI);
         run(1);
         tap(v.hintBtn);
         assertFalse("ipucu düğmesi henüz etkin değil", v.hintOn);
         v.sim.cancel();
         for (int i = 0; i < 2; i++) {
             draw(true, 500, 1500, 500, 1300);
-            run(0.75f);
-            if (i == 0) shot("7-diken");
+            for (int k = 0; k < 300 && v.sim.state == Sim.State.FLYING; k++) v.advance(1 / 60f);
+            run(0.2f);
+            if (i == 0) shot("7-karadelik");
             assertEquals(Sim.State.LOST, v.sim.state);
             run(3);
-            assertEquals("fenerler sönüp yeni denemeye hazır olmalı", Sim.State.READY, v.sim.state);
+            assertEquals("yıldızlar sönüp yeni denemeye hazır olmalı", Sim.State.READY, v.sim.state);
             assertEquals(0, v.sim.litCount);
             assertEquals(i + 1, v.losses);
         }
@@ -156,20 +160,20 @@ public class AppTest {
 
     @Test public void centikDugmeleriOrtmez() throws Exception {
         start();
-        v.openLevel(DIKENLI);
+        v.openLevel(KARA_DELIKLI);
         run(1);
         v.dispatchApplyWindowInsets(new android.view.WindowInsets.Builder().setDisplayCutout(new android.view.DisplayCutout(
                 android.graphics.Insets.of(0, 120, 0, 0), null, new android.graphics.Rect(490, 0, 590, 120), null, null)).build());
         assertTrue(v.backBtn.top >= 120);
-        assertTrue("fenerler ekranda kalmalı", v.offY >= 120);
+        assertTrue("yıldızlar ekranda kalmalı", v.offY >= 120);
         shot("9-centik");
     }
 
     /** Eski iz, çizim ile bırakma arasında hiç kare çizilmese de tam görünmeli. */
     @Test public void oncekiCizimGorunur() throws Exception {
         start();
-        v.completed = DIKENLI;
-        v.openLevel(DIKENLI);
+        v.completed = KARA_DELIKLI;
+        v.openLevel(KARA_DELIKLI);
         run(1);
         draw(true, 200, 1500, 200, 1300);
         run(12);
@@ -182,6 +186,20 @@ public class AppTest {
             if (android.graphics.Color.red(c) > 90) bright++;
         }
         assertTrue("parlak nokta: " + bright, bright > 40);
+    }
+
+    @Test public void gokyuzuHizliUretilir() {
+        start();
+        long best = Long.MAX_VALUE;
+        for (int i = 0; i < 8; i++) {
+            long t0 = System.nanoTime();
+            Space.nebula(1080, 2400, i);
+            best = Math.min(best, System.nanoTime() - t0);
+        }
+        long g0 = System.nanoTime();
+        Space.galaxy(768);
+        System.out.println("bulutsu ms: " + best / 1000000 + ", galaksi ms: " + (System.nanoTime() - g0) / 1000000);
+        assertTrue(best < 250_000_000L);
     }
 
     @Test public void rastgeleDokunuslar() {
@@ -202,7 +220,7 @@ public class AppTest {
         start(720, 1280);
         assertTrue("bölümler ses düğmesine taşmamalı", v.cards[Levels.ALL.length - 1].bottom <= v.soundBtn.top);
         shot("9-kucuk-menu");
-        v.openLevel(DIKENLI);
+        v.openLevel(KARA_DELIKLI);
         run(1);
         shot("9-kucuk-oyun");
     }

@@ -8,12 +8,12 @@ import org.junit.Test;
 /** Oyun kurallarının ve bölümlerin testleri. */
 public class SimTest {
     private static class Log implements Sim.Listener {
-        int launches, bounces, wins, losses, thorn = -2;
+        int launches, bounces, wins, losses, hole = -2;
         public void onLaunch() { launches++; }
-        public void onLantern(int i, int n) { }
+        public void onStar(int i, int n) { }
         public void onBounce(float x, float y) { bounces++; }
         public void onWin() { wins++; }
-        public void onLost(int t) { losses++; thorn = t; }
+        public void onLost(int t) { losses++; hole = t; }
     }
 
     private static Sim play(Level l, Log log, float dt, int ms, float... p) {
@@ -26,7 +26,7 @@ public class SimTest {
         return s;
     }
 
-    private static Level level(float[][] lanterns, float[][] thorns) { return new Level("", "", lanterns, thorns, new float[0]); }
+    private static Level level(float[][] stars, float[][] holes) { return new Level("", "", stars, holes, new float[0]); }
 
     @Test public void ipuclariHerHizdaCozer() {
         for (Level l : Levels.ALL)
@@ -62,8 +62,8 @@ public class SimTest {
 
     @Test public void ilkOnBolumdeEngelYok() {
         assertEquals(11, Levels.ALL.length);
-        for (int i = 0; i < 10; i++) assertEquals(0, Levels.ALL[i].thorns.length);
-        assertTrue(Levels.ALL[10].thorns.length > 0);
+        for (int i = 0; i < 10; i++) assertEquals(0, Levels.ALL[i].holes.length);
+        assertTrue(Levels.ALL[10].holes.length > 0);
     }
 
     /** Rastgele çizimlerin başarı oranı bölümden bölüme belirgin biçimde artmamalı: oyun yavaş yavaş zorlaşır. */
@@ -87,8 +87,8 @@ public class SimTest {
 
     @Test public void nesnelerAlandaVeCakismaz() {
         for (Level l : Levels.ALL) {
-            java.util.List<float[]> all = new java.util.ArrayList<>(java.util.Arrays.asList(l.lanterns));
-            all.addAll(java.util.Arrays.asList(l.thorns));
+            java.util.List<float[]> all = new java.util.ArrayList<>(java.util.Arrays.asList(l.stars));
+            all.addAll(java.util.Arrays.asList(l.holes));
             for (int i = 0; i < all.size(); i++) {
                 float[] a = all.get(i);
                 assertTrue(a[0] - a[2] >= 0 && a[0] + a[2] <= Sim.W && a[1] - a[2] >= 100 && a[1] + a[2] <= 1250);
@@ -106,17 +106,17 @@ public class SimTest {
         assertEquals("önce sağ, kazandıktan sonra uçarken sol duvar", 2, log.bounces);
     }
 
-    @Test public void dikenSondurur() {
+    @Test public void karaDelikYutar() {
         Log log = new Log();
         Sim s = play(level(new float[][] {{500, 300, 50}}, new float[][] {{500, 800, 40}}), log, 0.016f, 16, 500, 1500, 500, 1300);
         assertEquals(Sim.State.LOST, s.state);
-        assertEquals(0, log.thorn);
+        assertEquals(0, log.hole);
     }
 
     @Test public void kapaliDonguSonsuzaKadarSurmez() {
         Log log = new Log();
         play(level(new float[][] {{500, 300, 50}}, new float[][] {}), log, 0.05f, 16, 400, 1400, 600, 1400, 600, 1200, 400, 1200, 400, 1400);
-        assertEquals(-1, log.thorn);
+        assertEquals(-1, log.hole);
         assertEquals(1, log.losses);
     }
 
@@ -126,7 +126,7 @@ public class SimTest {
         assertEquals("kısa dokunuş deneme sayılmaz", Sim.State.READY, play(l, log, 0.05f, 16, 500, 1500, 505, 1490).state);
         assertEquals(0, log.launches);
         Sim s = new Sim(l, log);
-        assertFalse("fener üstünden başlanamaz", s.begin(500, 200, 0));
+        assertFalse("yıldız üstünden başlanamaz", s.begin(500, 200, 0));
         assertTrue(s.begin(100, 1600, 0));
         for (int i = 0; i < 50; i++) s.drag(i % 2 == 0 ? 900 : 100, 1600, i);
         assertEquals("çok uzun çizim kendiliğinden kalkar", Sim.State.FLYING, s.state);

@@ -10,7 +10,7 @@ final class Sounds {
 
     private final SoundPool pool;
     private final int[] notes = new int[NOTES.length];
-    private final int launch, bounce, lose, win;
+    private final int launch, bounce, lose, hole, win;
     boolean enabled = true;
 
     Sounds(Context context) {
@@ -21,13 +21,15 @@ final class Sounds {
         launch = pool.load(context, R.raw.birak, 1);
         bounce = pool.load(context, R.raw.sekme, 1);
         lose = pool.load(context, R.raw.sonus, 1);
+        hole = pool.load(context, R.raw.karadelik, 1);
         win = pool.load(context, R.raw.zafer, 1);
     }
 
-    void lantern(int litCount) { play(notes[(litCount - 1) % notes.length], 0.8f); }
+    void star(int litCount) { play(notes[(litCount - 1) % notes.length], 0.8f); }
     void launch() { play(launch, 0.35f); }
     void bounce() { play(bounce, 0.4f); }
     void lose() { play(lose, 0.6f); }
+    void hole() { play(hole, 0.9f); }
     void win() { play(win, 0.7f); }
 
     private void play(int id, float volume) {
