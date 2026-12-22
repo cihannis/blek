@@ -20,6 +20,11 @@ bölümler bu projeye özgüdür. Android 8.0 ve üstünde çalışır; internet
 `tools/debug.keystore` yalnızca deneme imzasıdır. Google Play'e yüklemeden önce kendi gizli
 anahtarınla imzalamalısın.
 
+## Tarayıcı sürümü
+
+`python3 tools/web_uret.py` oyunu tek sayfa olarak `build/web/index.html` dosyasına yazar. Bölümler ve
+sesler Android projesinden alınır. `node tools/web_test.js` bu sürümü baştan sona oynar (Playwright gerekir).
+
 ## Yapı
 
 | Dosya | Görevi |
@@ -29,6 +34,7 @@ anahtarınla imzalamalısın.
 | `GameView.java` | Çizim, menü, dokunma |
 | `Space.java` | Bulutsu ve galaksi görüntüleri |
 | `Sounds.java` | Ses efektleri |
+| `web/kivrim.html` | Tarayıcı sürümü (kurallar `Sim.java` ile aynı tutulmalı) |
 | `tools/varlik_uret.py` | Sesleri ve simgeyi üretir |
 
 ## Test

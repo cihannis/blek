@@ -8,7 +8,8 @@ PKG = "com.kivrim.oyun"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "build", "emulator")
 COUNT = 21
-SCALE, OFF_Y = 1.08, 84
+SCALE = 1920 / 2000  # alan ekran boyuna sığar
+OFF_X, OFF_Y = (1080 - 1000 * SCALE) / 2, 0
 
 
 def adb(*a, check=True, binary=False):
@@ -33,7 +34,7 @@ def solutions():
     src = open(os.path.join(ROOT, "app/src/main/java/com/kivrim/oyun/Levels.java"), encoding="utf-8").read()
     for m in re.findall(r"new float\[\] \{([^{}]+)\}\)", src):
         v = [float(t) for t in m.split(",")]
-        yield [(round(x * SCALE), round(y * SCALE + OFF_Y)) for x, y in zip(v[::2], v[1::2])]
+        yield [(round(x * SCALE + OFF_X), round(y * SCALE + OFF_Y)) for x, y in zip(v[::2], v[1::2])]
 
 
 def draw(points):

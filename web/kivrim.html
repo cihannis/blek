@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Kıvrım</title>
+<meta name="claude:search" content="Kıvrım, tarayıcıda oynanan Türkçe bir uzay bulmaca oyunu. Parmakla ya da fareyle bir çizgi çizilir; ışık aynı hareketi tekrarlayarak uçar ve uyuyan yıldızları uyandırır. Kara deliklerden kaçınılan 21 bölüm vardır. Koyu gece göğü, bulutsular ve dönen bir galaksiyle çizilmiştir; çiz ve bırak türündeki oyunlara benzer.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#04051a;color-scheme:dark}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+</style>
+</head>
+<body>
+<canvas id="oyun" aria-label="Kıvrım oyun alanı">Bu oyun için güncel bir tarayıcı gerekir.</canvas>
+<script>
+// Android sürümünün tarayıcı karşılığı. Kurallar Sim.java, görünüm GameView.java ile aynıdır.
+// Bölümler ve sesler tools/web_uret.py ile eklenir; onları burada elle değiştirme.
+const LEVELS = /*BOLUMLER*/[];
+const SOUNDS = /*SESLER*/{};
+</script>
+<script>
+// ---- Kurallar (Sim.java) ----
+const W = 1000, H = 2000, STEP = 6, STAR_REACH = 26, DRAW_REACH = 0, HOLE_REACH = 0;
+const MIN_STEPS = 10, MAX_STEPS = 450, PULL = 2.6, MAX_IDLE = 1000, EXIT = 120, MIN_SPEED = 750, MAX_SPEED = 1900;
+const TRAIL = MAX_STEPS + 10, FLIGHT_TRAIL = 340;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function touching(circles, x, y, reach) {
+  return circles.findIndex(c => (x - c[0]) ** 2 + (y - c[1]) ** 2 <= (c[2] + reach) ** 2);
+}
+
+class Sim {
+  constructor(level, on) { this.level = level; this.on = on; this.reset(); }
+
+  reset() {
+    this.lit = this.level.stars.map(() => false);
+    this.litCount = 0;
+    this.steps = [];
+    this.trail = [];
+    this.moving = false;
+    this.state = 'READY';
+  }
+
+  begin(x, y, t) {
+    if (this.state === 'WON' || this.state === 'DRAWING') return false;
+    x = clamp(x, 0, W); y = clamp(y, 0, H);
+    if (touching(this.level.stars, x, y, DRAW_REACH) >= 0 || touching(this.level.holes, x, y, HOLE_REACH) >= 0) return false;
+    this.reset();
+    this.state = 'DRAWING';
+    this.x = x; this.y = y; this.rawT = t;
+    this.push();
+    return true;
+  }
+
+  drag(px, py, t) {
+    if (this.state !== 'DRAWING') return;
+    px = clamp(px, 0, W); py = clamp(py, 0, H);
+    const d = Math.hypot(px - this.x, py - this.y), n = Math.floor(d / STEP);
+    if (!n) return;
+    const ux = (px - this.x) / d * STEP, uy = (py - this.y) / d * STEP, per = Math.max(0, t - this.rawT) / 1000 / n;
+    this.rawT = t;
+    for (let i = 0; i < n; i++) {
+      this.steps.push([ux, uy, per]);
+      this.x += ux; this.y += uy;
+      this.push();
+      if (this.steps.length === MAX_STEPS || touching(this.level.stars, this.x, this.y, DRAW_REACH) >= 0
+          || touching(this.level.holes, this.x, this.y, HOLE_REACH) >= 0) return this.launch();
+    }
+  }
+
+  end() {
+    if (this.state !== 'DRAWING') return;
+    if (this.steps.length < MIN_STEPS) this.reset(); else this.launch();
+  }
+
+  cancel() { if (this.state === 'DRAWING') this.reset(); }
+
+  launch() {
+    const total = this.steps.reduce((a, s) => a + s[2], 0), n = this.steps.length, raw = total / n;
+    const base = STEP / clamp(n * STEP / Math.max(total, .001), MIN_SPEED, MAX_SPEED);
+    for (const s of this.steps) s[2] = base * clamp(raw <= 0 ? 1 : s[2] / raw, .6, 1.6);
+    this.state = 'FLYING';
+    this.moving = true;
+    this.cursor = this.idle = this.clock = 0;
+    this.dir = 1;
+    this.on.launch();
+    this.collide();
+  }
+
+  update(dt) {
+    if (!this.moving) return;
+    this.clock += dt;
+    while (this.moving && this.clock >= this.steps[this.cursor][2]) {
+      this.clock -= this.steps[this.cursor][2];
+      this.advance();
+    }
+  }
+
+  advance() {
+    const s = this.steps[this.cursor];
+    this.x += s[0] * this.dir; this.y += s[1];
+    this.cursor = (this.cursor + 1) % this.steps.length;
+    for (const h of this.level.holes) {
+      if (h.length < 4) continue;
+      const dx = h[0] - this.x, dy = h[1] - this.y, d = Math.hypot(dx, dy);
+      if (d >= h[3] || d < 1) continue;
+      const k = PULL * (1 - d / h[3]) / d;
+      this.x += dx * k; this.y += dy * k;
+    }
+    if (this.x < 0 || this.x > W) {
+      this.x = this.x < 0 ? -this.x : 2 * W - this.x;
+      this.dir = -this.dir;
+      if (this.y > 0 && this.y < H) this.on.bounce(this.x, this.y);
+    }
+    this.push();
+    if (this.trail.length > Math.max(FLIGHT_TRAIL, this.steps.length)) this.trail.shift();
+    this.idle++;
+    this.collide();
+    if (this.moving && (this.y < -EXIT || this.y > H + EXIT || this.idle > Math.max(MAX_IDLE, 3 * this.steps.length))) this.stop(-1);
+  }
+
+  collide() {
+    if (this.state !== 'FLYING') return;
+    const h = touching(this.level.holes, this.x, this.y, HOLE_REACH);
+    if (h >= 0) return this.stop(h);
+    const i = touching(this.level.stars, this.x, this.y, STAR_REACH);
+    if (i < 0 || this.lit[i]) return;
+    this.lit[i] = true;
+    this.litCount++;
+    this.idle = 0;
+    this.on.star(i, this.litCount);
+    if (this.litCount === this.lit.length) { this.state = 'WON'; this.on.win(); }
+  }
+
+  stop(hole) {
+    this.moving = false;
+    if (this.state !== 'FLYING') return;
+    this.state = 'LOST';
+    this.on.lost(hole);
+  }
+
+  push() {
+    this.trail.push([this.x, this.y]);
+    if (this.trail.length > TRAIL) this.trail.shift();
+  }
+}
+</script>
+<script>
+{
+// ---- Görünüm (GameView.java, Space.java) ----
+const cv = document.getElementById('oyun'), c = cv.getContext('2d');
+const TAU = Math.PI * 2, INK = '#fff4d6', MUTED = '#a9a8cf', TOP = '#04051a', BOTTOM = '#140a30', HOLE = '#ff6a3d';
+const LIGHTS = ['#ffc24b', '#ff8f6b', '#6fe3b4', '#7cc8ff', '#c79bff'];
+const NEBULAE = [['#5b4bff', '#c04bd8'], ['#1f8fd6', '#5b4bff'], ['#d8487f', '#6a3be0'], ['#12a594', '#2c6be8'], ['#e07a3a', '#b03aa8'], ['#7b5cff', '#1fa7c9']];
+const WIN_DELAY = 1.9, CHUNKS = 18, COLUMNS = 6;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},${clamp(a, 0, 1)})`; };
+const FONT = 'Roboto, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+function rng(seed) { // tekrarlanabilir rastgelelik
+  let s = seed >>> 0;
+  const f = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  f.gauss = () => Math.sqrt(-2 * Math.log(1 - f())) * Math.cos(TAU * f());
+  return f;
+}
+function layer(w, h, draw) {
+  const k = document.createElement('canvas');
+  k.width = Math.max(1, Math.round(w)); k.height = Math.max(1, Math.round(h));
+  draw(k.getContext('2d'), k.width, k.height);
+  return k;
+}
+function blob(g, x, y, r, color, a) {
+  const q = g.createRadialGradient(x, y, 0, x, y, r);
+  q.addColorStop(0, rgba(color, a)); q.addColorStop(.5, rgba(color, a * .4)); q.addColorStop(1, rgba(color, 0));
+  g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+}
+const orb = stops => layer(256, 256, g => {
+  const q = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  for (const [at, col] of stops) q.addColorStop(at, col);
+  g.fillStyle = q; g.beginPath(); g.arc(128, 128, 127, 0, TAU); g.fill();
+});
+const glows = LIGHTS.map(l => orb([[0, rgba(l, .75)], [.45, rgba(l, .22)], [1, rgba(l, 0)]]));
+const cores = LIGHTS.map(l => orb([[0, '#fff'], [.3, '#fff'], [.8, l], [1, l]]));
+const holeGlow = orb([[0, 'rgba(255,106,61,.69)'], [.38, 'rgba(255,90,58,.56)'], [.65, 'rgba(160,42,128,.19)'], [1, 'rgba(160,42,128,0)']]);
+
+function nebula(w, h, index) {
+  return layer(w / 3, h / 3, (g, w, h) => {
+    const bg = g.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, TOP); bg.addColorStop(1, BOTTOM);
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    const colors = NEBULAE[index % NEBULAE.length], r = rng(31 + index * 17), tilt = r() < .5 ? 1 : -1, bend = r() * 6;
+    const band = (u, spread) => w * (.5 + tilt * (u - .5) * .9 + .16 * Math.sin(u * 5 + bend) + spread * r.gauss());
+    const size = Math.max(w, h * .45);
+    for (let i = 0; i < 70; i++) {
+      const u = r(), x = band(u, .13), y = h * (u + .05 * r.gauss()), rad = size * (.1 + .28 * r()), dark = i % 5 === 4;
+      blob(g, x, y, dark ? rad * .6 : rad, dark ? TOP : colors[i % 2], dark ? .3 : .05 + .07 * r());
+    }
+    for (let i = 0; i < 260; i++) {
+      const u = r();
+      g.fillStyle = rgba('#e6e4ff', .08 + .25 * r());
+      g.beginPath(); g.arc(band(u, .2), h * u, .3 + .4 * r(), 0, TAU); g.fill();
+    }
+  });
+}
+const galaxy = layer(720, 720, (g, size) => {
+  const r = rng(5), m = size / 2, angle = (u, arm) => arm * Math.PI + 3.51 * Math.log(.12 + u);
+  blob(g, m, m, m, '#6a4bff', .35);
+  for (let i = 0; i < 90; i++) {
+    const u = r(), a = angle(u, i % 2);
+    blob(g, m + Math.cos(a) * u * m * .8, m + Math.sin(a) * u * m * .8, m * .16, i % 3 ? '#5b7bff' : '#e05bc8', .22 * (1 - u * .6));
+  }
+  for (let i = 0; i < 2600; i++) {
+    const u = r() ** .8, a = angle(u, i % 2) + .28 * r.gauss(), d = u * m * .88 + m * .03 * r.gauss();
+    g.fillStyle = rgba(u < .25 ? '#ffe9c2' : i % 7 ? '#bfd4ff' : '#ffa8e2', (.25 + .6 * r()) * (1.1 - u));
+    g.beginPath(); g.arc(m + Math.cos(a) * d, m + Math.sin(a) * d, size * (.001 + .0024 * r()), 0, TAU); g.fill();
+  }
+  blob(g, m, m, m * .36, '#ffd79a', .85);
+  blob(g, m, m, m * .16, '#ffffff', 1);
+});
+const flare = new Path2D('M0-1C.05-.16.16-.05 1 0C.16.05.05.16 0 1C-.05.16-.16.05-1 0C-.16-.05-.05-.16 0-1Z');
+const rnd = rng(7), dust = Array.from({length: 90}, () => [rnd(), rnd(), rnd()]);
+
+// ---- Ses ----
+let audio, buffers = {};
+function wakeAudio() {
+  try {
+    if (!audio) {
+      audio = new (window.AudioContext || window.webkitAudioContext)();
+      for (const [name, b64] of Object.entries(SOUNDS)) {
+        const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+        audio.decodeAudioData(bytes.buffer, b => buffers[name] = b, () => {});
+      }
+    }
+    if (audio.state === 'suspended') audio.resume().catch(() => {});
+  } catch (e) { /* ses olmadan da oynanır */ }
+}
+function play(name, volume) {
+  if (!store.sound || !buffers[name]) return;
+  const s = audio.createBufferSource(), g = audio.createGain();
+  s.buffer = buffers[name]; g.gain.value = volume;
+  s.connect(g).connect(audio.destination); s.start();
+}
+
+// ---- Durum ----
+const store = {completed: 0, sound: true, all: false};
+try { Object.assign(store, JSON.parse(localStorage.getItem('kivrim') || '{}')); } catch (e) { /* kayıt yoksa baştan */ }
+store.completed = clamp(store.completed | 0, 0, LEVELS.length);
+const save = () => { try { localStorage.setItem('kivrim', JSON.stringify(store)); } catch (e) { /* kayıtsız sürer */ } };
+
+let screen = 'MENU', level = 0, sim, attempts = 0, losses = 0, result, hintOn = false, last = null, pointer = null;
+let w = 0, h = 0, scale = 1, offX = 0, offY = 0, sky, skyKey;
+let time = 0, screenAge = 0, winAge = 0, lostAge = 0, hintAge = 0, litAge = [], hitHole = -1, wall = {flash: 0}, shed = 0, sparks = [];
+const box = {};
+const unlocked = i => store.all || i <= store.completed;
+const nextLevel = () => store.completed < LEVELS.length ? store.completed : 0;
+const winPanel = () => screen === 'GAME' && sim.state === 'WON' && winAge > WIN_DELAY;
+
+function show(s) {
+  screen = s; screenAge = 0;
+  const index = s === 'MENU' ? 0 : level + 1, key = index + ':' + w + 'x' + h;
+  if (key !== skyKey) { skyKey = key; sky = nebula(w, h, index); }
+}
+function openLevel(i) {
+  level = i;
+  sim = new Sim(LEVELS[i], events);
+  litAge = sim.lit.map(() => 0);
+  attempts = losses = 0; result = last = null; hitHole = -1; sparks = []; pointer = null;
+  hintOn = i === 0 && store.completed === 0; hintAge = 0;
+  show('GAME');
+}
+function toMenu() { sim?.reset(); pointer = null; show('MENU'); }
+
+function spark(x, y, dx, dy, life, color) { sparks.push({x, y, dx, dy, life, color}); if (sparks.length > 120) sparks.shift(); }
+const events = {
+  launch() { attempts++; result = null; last = sim.trail.slice(); play('birak', .35); },
+  star(i, n) {
+    litAge[i] = 0;
+    const [x, y, r] = sim.level.stars[i];
+    for (let k = 0; k < 16; k++) {
+      const a = Math.random() * TAU, v = 90 + Math.random() * 260;
+      spark(x + Math.cos(a) * r, y + Math.sin(a) * r, Math.cos(a) * v, Math.sin(a) * v, .6 + Math.random() * .5, LIGHTS[i % 5]);
+    }
+    play('nota' + ((n - 1) % 5 + 1), .8);
+    try { navigator.vibrate?.(12); } catch (e) { /* titreşim yoksa sorun değil */ }
+  },
+  bounce(x, y) { wall = {flash: 1, y, right: x > W / 2}; play('sekme', .4); },
+  win() { winAge = 0; hintOn = false; if (level + 1 > store.completed) { store.completed = level + 1; save(); } play('zafer', .7); },
+  lost(hole) {
+    lostAge = 0; hitHole = hole; losses++;
+    result = hole >= 0 ? 'Kara delik ışığı yuttu, etrafından dolan'
+      : sim.lit.length === 1 ? 'Işık yıldıza ulaşmadı, tekrar dene'
+      : `${sim.litCount}/${sim.lit.length} yıldız uyandı, hepsini tek çizgide uyandır`;
+    hole >= 0 ? play('karadelik', .9) : play('sonus', .6);
+  },
+};
+
+// ---- Dokunma ----
+const inside = (b, x, y) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+const toField = e => [(e.clientX - offX) / scale, (e.clientY - offY) / scale];
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  wakeAudio();
+  if (pointer !== null || e.button > 0) return;
+  const x = e.clientX, y = e.clientY;
+  if (screen === 'MENU') {
+    if (inside(box.play, x, y)) return openLevel(nextLevel());
+    const i = box.cards.findIndex(b => inside(b, x, y));
+    if (i >= 0 && unlocked(i)) return openLevel(i);
+    if (inside(box.sound, x, y)) { store.sound = !store.sound; save(); play('nota1', .8); }
+    if (inside(box.all, x, y)) { store.all = !store.all; save(); }
+    return;
+  }
+  if (inside(box.back, x, y)) toMenu();
+  else if (winPanel()) {
+    if (inside(box.next, x, y)) level + 1 < LEVELS.length ? openLevel(level + 1) : toMenu();
+    else if (inside(box.again, x, y)) openLevel(level);
+  } else if (losses >= 1 && inside(box.hint, x, y)) { hintOn = !hintOn; hintAge = 0; }
+  else if (sim.begin(...toField(e), e.timeStamp)) {
+    pointer = e.pointerId;
+    try { cv.setPointerCapture(pointer); } catch (err) { /* yapay olaylarda olmaz */ }
+  }
+});
+cv.addEventListener('pointermove', e => {
+  if (e.pointerId !== pointer) return;
+  const list = e.getCoalescedEvents?.() ?? [];
+  for (const p of list.length ? list : [e]) sim.drag(...toField(p), p.timeStamp);
+});
+cv.addEventListener('pointerup', e => { if (e.pointerId === pointer) { sim.end(); pointer = null; } });
+cv.addEventListener('pointercancel', e => { if (e.pointerId === pointer) { sim.cancel(); pointer = null; } });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('touchmove', e => e.preventDefault(), {passive: false});
+addEventListener('keydown', e => { if (e.key === 'Escape' && screen === 'GAME') toMenu(); });
+
+// ---- Yerleşim ----
+function layout() {
+  const nw = innerWidth, nh = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2.5);
+  if (!nw || !nh) return;
+  w = nw; h = nh;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scale = Math.min(w / W, h / H);
+  offX = (w - W * scale) / 2;
+  const spare = h - H * scale;
+  offY = Math.min(spare, Math.max(spare / 2, 40));
+  box.back = {x: Math.max(6, w / 2 - 300), y: 6, w: 52, h: 52};
+  box.hint = {x: w - Math.max(6, w / 2 - 300) - 52, y: 6, w: 52, h: 52};
+  const gw = Math.min(w - 40, 420), playY = h * .375, cell = gw / COLUMNS, row = Math.min(cell, h * .095), n = LEVELS.length;
+  box.play = {x: (w - gw) / 2 + 8, y: playY, w: gw - 16, h: Math.min(56, h * .11)};
+  const gridY = playY + box.play.h + 16;
+  box.cards = LEVELS.map((_, i) => {
+    const r = Math.floor(i / COLUMNS), inRow = Math.min(COLUMNS, n - r * COLUMNS);
+    return {x: (w - inRow * cell) / 2 + i % COLUMNS * cell, y: gridY + r * row, w: cell, h: row};
+  });
+  const foot = h - 58;
+  box.sound = {x: w / 2 - gw / 2, y: foot, w: gw * .38, h: 44};
+  box.all = {x: w / 2 - gw / 2 + gw * .4, y: foot, w: gw * .6, h: 44};
+  const bw = Math.min(w - 80, 300), by = h * .56;
+  box.next = {x: (w - bw) / 2, y: by, w: bw, h: 56};
+  box.again = {x: (w - bw) / 2, y: by + 68, w: bw, h: 52};
+  skyKey = null;
+  const age = screenAge; show(screen); screenAge = age;
+}
+
+// ---- Çizim ----
+const mid = b => [b.x + b.w / 2, b.y + b.h / 2];
+function circle(x, y, r, color) { c.fillStyle = color; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, TAU); c.fill(); }
+function ring(x, y, r, color, width) { c.strokeStyle = color; c.lineWidth = width; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, TAU); c.stroke(); }
+function glow(img, x, y, r, a = 1) { c.globalAlpha = clamp(a, 0, 1); c.drawImage(img, x - r, y - r, 2 * r, 2 * r); c.globalAlpha = 1; }
+function drawFlare(x, y, r, color) { c.save(); c.translate(x, y); c.scale(r, r); c.fillStyle = color; c.fill(flare); c.restore(); }
+function text(s, x, y, size, color, weight, max) {
+  c.textAlign = 'center';
+  c.font = `${weight} ${size}px ${FONT}`;
+  const m = c.measureText(s).width;
+  if (m > max) c.font = `${weight} ${size * max / m}px ${FONT}`;
+  c.fillStyle = color; c.fillText(s, x, y);
+}
+function pill(b, color) { c.fillStyle = color; c.beginPath(); c.roundRect ? c.roundRect(b.x, b.y, b.w, b.h, b.h / 2) : c.rect(b.x, b.y, b.w, b.h); c.fill(); }
+function path(points, from = 0, to = points.length - 1) {
+  c.beginPath(); c.moveTo(points[from][0], points[from][1]);
+  for (let i = from + 1; i <= to; i++) c.lineTo(points[i][0], points[i][1]);
+}
+function dashed(points, color) { c.setLineDash([4, 22]); c.lineWidth = 9; c.strokeStyle = color; path(points); c.stroke(); c.setLineDash([]); }
+
+function render() {
+  c.lineCap = c.lineJoin = 'round';
+  c.drawImage(sky, 0, 0, w, h);
+  dust.forEach(([a, b, d], i) => {
+    const tw = .35 + .3 * Math.sin(time * (.6 + 1.4 * d) + i * 3), y = (b + time * .0012 * (.3 + d)) % 1 * h;
+    i % 9 ? circle(a * w, y, .4 + .9 * d, rgba('#ffffff', tw)) : drawFlare(a * w, y, (4 + 5 * d) * (.7 + tw), rgba('#dce4ff', tw));
+  });
+  screen === 'MENU' ? drawMenu() : drawGame();
+  const veil = 1 - screenAge / .3;
+  if (veil > 0) { c.fillStyle = rgba(TOP, veil); c.fillRect(0, 0, w, h); }
+}
+
+function drawMenu() {
+  const cx = w / 2, titleY = box.play.y - Math.min(78, h * .11), r0 = Math.min(w * .44, 165, h * .24), gy = titleY - Math.min(98, h * .14);
+  c.save();
+  c.translate(cx, gy); c.rotate(-16 * Math.PI / 180); c.scale(1, .46);
+  c.save(); c.rotate(calm ? 0 : time * 5 * Math.PI / 180); c.drawImage(galaxy, -r0, -r0, 2 * r0, 2 * r0); c.restore();
+  for (let k = 26; k >= 0; k--) {
+    const a = (calm ? 1 : time * .8) - k * .035, f = 1 - k / 27;
+    c.save(); c.translate(Math.cos(a) * r0 * .93, Math.sin(a) * r0 * .93); c.scale(1, 1 / .46);
+    if (!k) glow(glows[3], 0, 0, 18);
+    circle(0, 0, .6 + 2.4 * f, rgba(k ? '#cfe4ff' : '#ffffff', f));
+    c.restore();
+  }
+  c.restore();
+  text('Kıvrım', cx, titleY, 48, INK, 300, w);
+  text('Işığı çiz, yıldızları uyandır', cx, titleY + 32, 16, MUTED, 400, w - 32);
+  pill(box.play, LIGHTS[0]);
+  const [px, py] = mid(box.play), n = LEVELS.length;
+  text(store.completed === 0 ? 'Başla' : store.completed === n ? 'Baştan oyna' : `${nextLevel() + 1}. bölümden devam et`, px, py + 6, 18, TOP, 500, box.play.w - 24);
+  box.cards.forEach((b, i) => {
+    const [x, y] = mid(b), open = unlocked(i), done = i < store.completed, col = LIGHTS[i % 5], rad = Math.min(b.w, b.h) * .36;
+    if (done) { glow(glows[i % 5], x, y, rad * 1.9, .8); drawFlare(x, y, rad * 1.4, rgba(col, .8)); circle(x, y, rad, col); }
+    else { circle(x, y, rad, rgba(col, open ? .18 : .05)); ring(x, y, rad, rgba(col, open ? 1 : .3), 2); }
+    text(String(i + 1), x, y + 6, Math.min(17, rad), done ? TOP : open ? INK : rgba(MUTED, .6), 500, b.w);
+  });
+  text(store.sound ? 'Ses: Açık' : 'Ses: Kapalı', mid(box.sound)[0], mid(box.sound)[1] + 6, 15, INK, 400, box.sound.w);
+  text(store.all ? 'Bölümleri kilitle' : 'Bütün bölümleri aç', mid(box.all)[0], mid(box.all)[1] + 6, 15, INK, 400, box.all.w);
+}
+
+function drawGame() {
+  c.save();
+  c.translate(offX, offY); c.scale(scale, scale);
+  const top = -offY / scale, bottom = (h - offY) / scale, lv = sim.level;
+  c.lineWidth = 4; c.strokeStyle = rgba(MUTED, .28);
+  c.beginPath(); c.moveTo(2, top); c.lineTo(2, bottom); c.moveTo(W - 2, top); c.lineTo(W - 2, bottom); c.stroke();
+  if (wall.flash > 0) {
+    const x = wall.right ? W - 4 : 4, len = 60 + 160 * (1 - wall.flash);
+    c.lineWidth = 10; c.strokeStyle = rgba(INK, wall.flash);
+    c.beginPath(); c.moveTo(x, wall.y - len); c.lineTo(x, wall.y + len); c.stroke();
+  }
+  if (sim.state === 'WON') drawConstellation(lv.stars);
+  lv.holes.forEach(drawHole);
+  lv.stars.forEach(drawStar);
+  const idle = sim.state === 'READY' || sim.state === 'LOST';
+  if (last && idle) dashed(last, rgba(INK, .38));
+  if (hintOn && idle && !sim.trail.length) drawHint(lv.solution);
+  drawTrail();
+  for (const s of sparks) circle(s.x, s.y, 2 + 6 * s.life, rgba(s.color, Math.min(1, s.life * 1.6)));
+  c.restore();
+  drawHud();
+  if (winPanel()) drawWin();
+}
+
+function drawConstellation(s) {
+  const reach = (winAge - .2) / 1.1 * (s.length - 1);
+  c.lineWidth = 4; c.strokeStyle = rgba(INK, .75);
+  for (let i = 0; i < s.length - 1 && reach > i; i++) {
+    const u = Math.min(1, reach - i);
+    c.beginPath(); c.moveTo(s[i][0], s[i][1]);
+    c.lineTo(s[i][0] + (s[i + 1][0] - s[i][0]) * u, s[i][1] + (s[i + 1][1] - s[i][1]) * u); c.stroke();
+  }
+}
+
+function drawStar([x, y, r], i) {
+  const k = i % 5, col = LIGHTS[k];
+  if (sim.lit[i]) {
+    const a = litAge[i], pop = 1 + .25 * Math.exp(-5 * a) * Math.cos(14 * a);
+    glow(glows[k], x, y, r * 2.6);
+    drawFlare(x, y, r * 2.1 * Math.min(1, a * 5) * (1 + .07 * Math.sin(time * 3 + i * 2)) + .01, rgba(col, .8));
+    glow(cores[k], x, y, r * .85 * pop);
+    if (a < .7) ring(x, y, r * (1 + 2.2 * a), rgba(col, 1 - a / .7), 6 * (1 - a / .7) + 1);
+  } else {
+    const breathe = .5 + .5 * Math.sin(time * 1.8 + i * 1.3);
+    glow(glows[k], x, y, r, .3 + .15 * breathe);
+    ring(x, y, r - 2.25, rgba(col, .9), 4.5);
+    drawFlare(x, y, r * (.42 + .1 * breathe), rgba(col, .9));
+  }
+}
+
+function drawHole(t, i) {
+  const [x, y, r, field] = t, fed = i === hitHole && sim.state === 'LOST' && lostAge < .7, pulse = fed ? Math.sin(lostAge / .7 * Math.PI) : 0;
+  if (field) {
+    circle(x, y, field, rgba('#8a4bff', .07));
+    for (let k = 0; k < 3; k++) {
+      const u = (time * .22 + k / 3) % 1;
+      ring(x, y, field + (r * 1.3 - field) * u, rgba('#b79bff', .55 * Math.sin(u * Math.PI)), 3);
+    }
+  }
+  c.save();
+  c.translate(x, y); c.scale(r * (1 + .12 * pulse), r * (1 + .12 * pulse));
+  glow(holeGlow, 0, 0, 2.4);
+  drawDisk(i, true);
+  circle(0, 0, .88, '#000');
+  ring(0, 0, .93, rgba(HOLE, .45 + .5 * pulse), .22);
+  ring(0, 0, .92, '#ffe3c4', .07);
+  drawDisk(i, false);
+  c.restore();
+  if (!fed || lostAge >= .55) return;
+  const a0 = Math.atan2(sim.y - y, sim.x - x);
+  for (let k = 0; k < 10; k++) {
+    const u = lostAge / .55 - k * .035;
+    if (u < 0) break;
+    const a = a0 + u * u * 9, d = r * (1 - u);
+    circle(x + Math.cos(a) * d, y + Math.sin(a) * d, 12 * (1 - u) * (1 - k / 14) + 1, rgba(INK, (1 - k / 10) * (1 - u * .5)));
+  }
+}
+function drawDisk(i, back) {
+  c.save();
+  c.rotate(-20 * Math.PI / 180); c.scale(1, .34);
+  if (c.createConicGradient) {
+    const g = c.createConicGradient((time * 80 + i * 70) * Math.PI / 180, 0, 0);
+    [[0, 'rgba(255,224,176,.94)'], [.25, 'rgba(255,138,61,.82)'], [.5, 'rgba(192,48,106,.38)'], [.75, 'rgba(255,112,56,.75)'], [1, 'rgba(255,224,176,.94)']].forEach(s => g.addColorStop(...s));
+    c.strokeStyle = g;
+  } else c.strokeStyle = 'rgba(255,138,61,.8)';
+  c.lineWidth = .42; c.lineCap = 'butt';
+  c.beginPath(); c.arc(0, 0, 1.36, back ? Math.PI : 0, back ? TAU : Math.PI); c.stroke();
+  c.lineCap = 'round';
+  for (let k = 0; k < 12; k++) {
+    const u = (time * .35 + k / 12 + i * .13) % 1, a = k * 2.4 + u * 6, d = 2.3 - 1.1 * u, y = Math.sin(a) * d;
+    if (y > 0 === back) continue;
+    circle(Math.cos(a) * d, y, .05, rgba('#ffc98a', u * .9));
+  }
+  c.restore();
+}
+
+function drawHint(s) {
+  const pts = [];
+  for (let i = 0; i < s.length; i += 2) pts.push([s[i], s[i + 1]]);
+  dashed(pts, rgba(LIGHTS[2], .85));
+  const u = hintAge % 2.2 / 1.4;
+  if (u > 1) return;
+  const f = u * (pts.length - 1), k = Math.min(Math.floor(f), pts.length - 2), q = f - k;
+  const x = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * q, y = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * q;
+  circle(x, y, 38, rgba('#ffffff', .3)); circle(x, y, 15, '#fff');
+}
+
+function drawTrail() {
+  const t = sim.trail, n = t.length, drawing = sim.state === 'DRAWING';
+  if (n < 2) return;
+  const per = Math.ceil(Math.max(n, 340) / CHUNKS), dim = drawing ? .5 : 1, parts = [];
+  for (let end = n - 1, j = 0; end > 0 && j < CHUNKS; end -= per, j++) parts.push([Math.max(0, end - per), end, 1 - dim * j / CHUNKS]);
+  parts.reverse();
+  c.lineCap = 'butt';
+  for (let pass = 0; pass < 4; pass++) for (const [a, b, f] of parts) {
+    c.strokeStyle = pass < 3 ? rgba(LIGHTS[3], .11 * f) : rgba(INK, .15 + .85 * f);
+    c.lineWidth = pass < 3 ? (58 - 16 * pass) * f : 5 + 11 * f;
+    path(t, a, b); c.stroke();
+  }
+  c.lineCap = 'round';
+  if (!sim.moving && !drawing) return;
+  const left = 1 - sim.steps.length / MAX_STEPS;
+  if (drawing && left < .4) {
+    c.strokeStyle = LIGHTS[0]; c.lineWidth = 7;
+    c.beginPath(); c.arc(sim.x, sim.y, 70, -Math.PI / 2, -Math.PI / 2 + TAU * left / .4); c.stroke();
+  }
+  glow(glows[3], sim.x, sim.y, 85);
+  drawFlare(sim.x, sim.y, 46 + 5 * Math.sin(time * 9), '#e8f3ff');
+  circle(sim.x, sim.y, 13, '#fff');
+}
+
+function drawHud() {
+  const [cx, cy] = mid(box.back);
+  c.strokeStyle = INK; c.lineWidth = 2.5;
+  c.beginPath(); c.moveTo(cx + 4, cy - 9); c.lineTo(cx - 5, cy); c.lineTo(cx + 4, cy + 9); c.stroke();
+  text(`${level + 1}. ${sim.level.name}`, w / 2, cy + 1, 18, INK, 500, w / 2);
+  text(result ?? (attempts ? 'Deneme ' + attempts : sim.level.tip), w / 2, cy + 20, 14, MUTED, 400, w * .7);
+  if (losses >= 1 && sim.state !== 'WON') {
+    const x = mid(box.hint)[0];
+    circle(x, cy, 22, rgba(LIGHTS[2], hintOn ? .35 : .16));
+    text('?', x, cy + 8, 23, LIGHTS[2], 500, w);
+  }
+}
+
+function drawWin() {
+  const a = Math.min(1, (winAge - WIN_DELAY) / .35), end = level + 1 === LEVELS.length, y = box.next.y - 96;
+  c.fillStyle = rgba(TOP, .86 * a); c.fillRect(0, 0, w, h);
+  const sub = attempts === 1 ? 'İlk denemede başardın' : attempts + ' denemede başardın';
+  text(end ? 'Galaksi aydınlandı' : 'Harika!', w / 2, y, 40, rgba(INK, a), 300, w - 40);
+  text(end ? 'Bütün bölümleri tamamladın · ' + sub.toLocaleLowerCase('tr') : sub, w / 2, y + 36, 16, rgba(MUTED, a), 400, w - 40);
+  pill(box.next, rgba(LIGHTS[0], a));
+  text(end ? 'Menüye dön' : 'Sonraki bölüm', w / 2, mid(box.next)[1] + 6, 18, rgba(TOP, a), 500, w);
+  text('Tekrar oyna', w / 2, mid(box.again)[1] + 6, 17, rgba(INK, a), 400, w);
+  drawHud();
+}
+
+// ---- Döngü ----
+function advance(dt) {
+  time += dt; screenAge += dt;
+  if (screen !== 'GAME') return;
+  winAge += dt; lostAge += dt; hintAge += dt;
+  litAge = litAge.map(a => a + dt);
+  wall.flash = Math.max(0, wall.flash - dt * 2.2);
+  sim.update(dt);
+  if (sim.moving && (shed += dt) > .022) {
+    shed = 0;
+    spark(sim.x, sim.y, (Math.random() - .5) * 70, (Math.random() - .5) * 70, .35 + Math.random() * .4, '#cfe4ff');
+  }
+  if (!sim.moving && (sim.state === 'LOST' || sim.state === 'WON')) sim.trail.splice(0, Math.max(1, Math.round(dt * 700)));
+  if (sim.state === 'LOST' && !sim.trail.length && lostAge > .9) sim.reset();
+  for (const s of sparks) { s.life -= dt; s.x += s.dx * dt; s.y += s.dy * dt; s.dx *= 1 - 2 * dt; s.dy *= 1 - 2 * dt; }
+  sparks = sparks.filter(s => s.life > 0);
+}
+let before = 0;
+function frame(now) {
+  if (innerWidth !== w || innerHeight !== h) layout();
+  const dt = before ? Math.min((now - before) / 1000, .05) : 0;
+  before = now;
+  if (w && h) { advance(dt); render(); }
+  requestAnimationFrame(frame);
+}
+layout();
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({game: screen === 'GAME', level}));
+const start = d => { if (d?.game && LEVELS[d.level]) openLevel(d.level); requestAnimationFrame(frame); };
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+window.kivrim = {get state() { return {screen, level, sim, scale, offX, offY, box, store, attempts, losses, hintOn, winAge}; }};
+}
+</script>
+</body>
+</html>

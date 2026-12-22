@@ -8,11 +8,13 @@ package com.kivrim.oyun;
  * şekline bağlıdır; hız ve kare süresi sonucu değiştirmez.
  */
 public final class Sim {
-    public static final float W = 1000f, H = 1700f;
+    public static final float W = 1000f, H = 2000f;
     /** Çizgi bu uzunlukta eşit adımlara bölünür. */
     public static final float STEP = 6f;
     /** Yıldıza bu kadar yaklaşmak yeter; oyuncu lehine cömerttir. */
     public static final float STAR_REACH = 26f;
+    /** Çizerken ışık ancak parmak yıldıza gerçekten değince fırlar. */
+    static final float DRAW_REACH = 0f;
     /** Kara deliğin parlak diskini sıyırmak affedilir. */
     public static final float HOLE_REACH = 0f;
     static final int MIN_STEPS = 10;
@@ -43,8 +45,6 @@ public final class Sim {
     public float x, y;
     /** Çizgi artık hareket etmiyorsa false. */
     public boolean moving;
-    /** Çizim bir yıldızın üstünden geçti mi? */
-    public boolean crossedStar;
 
     /** Ekrana çizilecek iz: son TRAIL nokta, halka tampon. */
     public static final int TRAIL = MAX_STEPS + 10;
@@ -73,18 +73,17 @@ public final class Sim {
         java.util.Arrays.fill(lit, false);
         litCount = 0;
         steps = 0;
-        crossedStar = false;
         trailStart = trailLen = 0;
         moving = false;
         state = State.READY;
     }
 
-    /** Çizime başlar. Nokta bir kara deliğin üstündeyse ya da bölüm bittiyse reddeder. */
+    /** Çizime başlar. Nokta bir nesnenin üstündeyse ya da bölüm bittiyse reddeder. */
     public boolean begin(float px, float py, long timeMs) {
         if (state == State.WON || state == State.DRAWING) return false;
         px = clamp(px, 0, W);
         py = clamp(py, 0, H);
-        if (touching(level.holes, px, py, HOLE_REACH) >= 0) return false;
+        if (touching(level.stars, px, py, DRAW_REACH) >= 0 || touching(level.holes, px, py, HOLE_REACH) >= 0) return false;
         reset();
         state = State.DRAWING;
         x = px;
@@ -112,10 +111,8 @@ public final class Sim {
             x += ux;
             y += uy;
             pushTrail();
-            // Yıldızların üstünden çizilebilir; onlar yalnızca uçan ışıkla uyanır.
-            if (touching(level.stars, x, y, STAR_REACH) >= 0) crossedStar = true;
-            // Parmak kara deliğe değerse ya da çizgi çok uzarsa ışık kendiliğinden yola çıkar.
-            if (steps == MAX_STEPS || touching(level.holes, x, y, HOLE_REACH) >= 0) {
+            // Parmak bir nesneye değdiği an ya da çizgi çok uzarsa ışık kendiliğinden yola çıkar.
+            if (steps == MAX_STEPS || touching(level.stars, x, y, DRAW_REACH) >= 0 || touching(level.holes, x, y, HOLE_REACH) >= 0) {
                 launch();
                 return;
             }

@@ -241,9 +241,7 @@ final class GameView extends View implements Sim.Listener {
         lostAge = 0;
         hitHole = hole;
         losses++;
-        result = sim.crossedStar && sim.litCount == 0 && hole < 0
-                ? "Yıldızlar çizerken değil, ışık uçarken uyanır"
-                : hole >= 0 ? "Kara delik ışığı yuttu, etrafından dolan"
+        result = hole >= 0 ? "Kara delik ışığı yuttu, etrafından dolan"
                 : sim.lit.length == 1 ? "Işık yıldıza ulaşmadı, tekrar dene"
                 : sim.litCount + "/" + sim.lit.length + " yıldız uyandı, hepsini tek çizgide uyandır";
         if (hole < 0) {

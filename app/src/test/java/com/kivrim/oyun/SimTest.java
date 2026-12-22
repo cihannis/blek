@@ -75,7 +75,7 @@ public class SimTest {
             Random r = new Random(9);
             int won = 0, n = 15000;
             for (int k = 0; k < n; k++) {
-                float x = r.nextFloat() * 1000, y = 900 + r.nextFloat() * 780, len = 80 + 500 * r.nextFloat();
+                float x = r.nextFloat() * 1000, y = 900 + r.nextFloat() * 1080, len = 80 + 500 * r.nextFloat();
                 double a = -Math.PI * r.nextDouble();
                 if (play(Levels.ALL[i], new Log(), 0.05f, 16, x, y, x + (float) Math.cos(a) * len, y + (float) Math.sin(a) * len).state == Sim.State.WON) won++;
             }
@@ -88,16 +88,27 @@ public class SimTest {
         }
     }
 
-    @Test public void yildizlarinUstundenUzunCizilebilir() {
-        Sim s = new Sim(level(new float[][] {{500, 1000, 80}, {500, 600, 80}}, new float[][] {}), new Log());
-        s.begin(500, 1600, 0);
-        s.drag(500, 300, 100);
-        s.drag(600, 300, 120);
-        s.drag(600, 1200, 200);
-        assertEquals("parmak kalkmadan ışık yola çıkmaz", Sim.State.DRAWING, s.state);
-        assertEquals("çizerken yıldız uyanmaz", 0, s.litCount);
-        assertTrue(s.crossedStar);
-        assertTrue(s.strokeSteps() * Sim.STEP > 2200);
+    @Test public void yildizaDeginceFirlar() {
+        Log log = new Log();
+        Sim s = new Sim(level(new float[][] {{500, 600, 80}}, new float[][] {}), log);
+        s.begin(100, 1950, 0);
+        s.drag(900, 1950, 100);
+        s.drag(100, 1700, 200);
+        s.drag(500, 1000, 300);
+        assertEquals("yıldıza varmadan uzun uzun çizilebilir", Sim.State.DRAWING, s.state);
+        assertTrue(s.strokeSteps() * Sim.STEP > 2300);
+        s = new Sim(s.level, log);
+        s.begin(500, 1500, 0);
+        s.drag(500, 690, 100);
+        assertEquals("değmeden fırlamaz", Sim.State.DRAWING, s.state);
+        s.drag(500, 660, 120);
+        assertEquals("değdiği an fırlar ve yıldız uyanır", Sim.State.WON, s.state);
+    }
+
+    /** Her bölümde yıldızların altında rahat bir çizim alanı kalmalı. */
+    @Test public void cizimAlaniGenis() {
+        for (Level l : Levels.ALL)
+            for (float[] s : l.stars) assertTrue(l.name, Sim.H - s[1] - s[2] > 850);
     }
 
     @Test public void cekimYoluBuker() {
@@ -151,8 +162,7 @@ public class SimTest {
         assertEquals("kısa dokunuş deneme sayılmaz", Sim.State.READY, play(l, log, 0.05f, 16, 500, 1500, 505, 1490).state);
         assertEquals(0, log.launches);
         Sim s = new Sim(l, log);
-        assertTrue("yıldız üstünden başlanabilir", s.begin(500, 200, 0));
-        s.cancel();
+        assertFalse("yıldız üstünden başlanamaz", s.begin(500, 200, 0));
         assertTrue(s.begin(100, 1600, 0));
         for (int i = 0; i < 50; i++) s.drag(i % 2 == 0 ? 900 : 100, 1600, i);
         assertEquals("çok uzun çizim kendiliğinden kalkar", Sim.State.FLYING, s.state);
