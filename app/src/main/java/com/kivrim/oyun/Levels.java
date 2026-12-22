@@ -1,117 +1,68 @@
 package com.kivrim.oyun;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Bölümler, kolaydan zora. İlk 10 bölümde engel yoktur; kara delikler 11., çekim alanları 17. bölümde başlar.
- * Yeni bölüm eklemek için listenin sonuna bir Level eklemek yeterlidir.
+ * Bölümler res/raw/bolumler.txt dosyasındadır; her satır bir bölümdür:
+ * etap|yıldızlar|delikler|rüzgârlar|aylar|çubuklar|solucan delikleri|örnek çizim|ipucu yazısı
+ * Cisimler ';', sayılar ',' ile ayrılır. Dosyayı tools/uretec/BolumUret.java üretir.
  */
 public final class Levels {
+    public static final String[] STAGES = {"Merkür", "Venüs", "Dünya", "Mars", "Jüpiter", "Satürn", "Uranüs", "Neptün"};
+    public static final int PER_STAGE = 50;
+
     private Levels() {}
 
-    public static final Level[] ALL = {
-        // 1
-        new Level("İlk Yıldız", "Yıldıza doğru bir çizgi çiz ve bırak",
-            new float[][] {{500, 440, 120}},
-            new float[][] {},
-            new float[] {500, 1190, 500, 940}),
-        // 2
-        new Level("İkiz Yıldızlar", "Işık, çizdiğin hareketi tekrarlar",
-            new float[][] {{500, 690, 100}, {500, 240, 100}},
-            new float[][] {},
-            new float[] {500, 1240, 500, 1000}),
-        // 3
-        new Level("Orion'un Kemeri", "Yön de tekrarlanır",
-            new float[][] {{370, 797, 92}, {500, 497, 92}, {630, 197, 92}},
-            new float[][] {},
-            new float[] {190, 1212, 280, 1004}),
-        // 4
-        new Level("Samanyolu", "Biraz daha yatık, sola doğru",
-            new float[][] {{740, 780, 86}, {500, 540, 86}, {260, 300, 86}},
-            new float[][] {},
-            new float[] {970, 1010, 830, 870}),
-        // 5
-        new Level("Güneş Rüzgârı", "Düz gitme, hafifçe salın",
-            new float[][] {{385, 740, 88}, {615, 520, 88}, {385, 300, 88}},
-            new float[][] {},
-            new float[] {500, 1290, 470, 1272, 442, 1253, 419, 1235, 400, 1217, 389, 1198, 385, 1180, 389, 1162, 400, 1143, 419, 1125, 442, 1107, 470, 1088, 500, 1070, 530, 1052, 558, 1033, 581, 1015, 600, 997, 611, 978, 615, 960, 611, 942, 600, 923, 581, 905, 558, 887, 530, 868, 500, 850}),
-        // 6
-        new Level("Kozmik Ayna", "Uzayın kenarı ışığı geri çevirir",
-            new float[][] {{620, 820, 88}, {860, 580, 88}, {760, 200, 88}},
-            new float[][] {},
-            new float[] {270, 1170, 440, 1000}),
-        // 7
-        new Level("Yıldız Dalgası", "Çizgin bir sağa bir sola kıvrılsın",
-            new float[][] {{340, 847, 82}, {660, 627, 82}, {340, 407, 82}, {660, 187, 82}},
-            new float[][] {},
-            new float[] {500, 1397, 459, 1379, 420, 1360, 387, 1342, 361, 1324, 345, 1305, 340, 1287, 345, 1269, 361, 1250, 387, 1232, 420, 1214, 459, 1195, 500, 1177, 541, 1159, 580, 1140, 613, 1122, 639, 1104, 655, 1085, 660, 1067, 655, 1049, 639, 1030, 613, 1012, 580, 994, 541, 975, 500, 957}),
-        // 8
-        new Level("Sarmal Kol", "Hem kıvrıl hem yana ilerle",
-            new float[][] {{357, 931, 80}, {560, 695, 80}, {715, 395, 80}, {640, 185, 80}},
-            new float[][] {},
-            new float[] {150, 1455, 177, 1451, 203, 1446, 227, 1440, 246, 1432, 260, 1422, 269, 1410, 273, 1395, 271, 1377, 264, 1358, 253, 1336, 240, 1313, 225, 1290, 210, 1267, 197, 1244, 186, 1222, 179, 1203, 177, 1185, 181, 1170, 190, 1158, 204, 1148, 223, 1140, 247, 1134, 273, 1129, 300, 1125}),
-        // 9
-        new Level("Çifte Ayna", "İki kenarı da kullan",
-            new float[][] {{790, 1015, 84}, {440, 761, 88}, {125, 530, 96}, {320, 215, 110}},
-            new float[][] {},
-            new float[] {560, 1485, 740, 1355}),
-        // 10
-        new Level("Kozmik Yankı", "Kıvrılarak kenardan dön",
-            new float[][] {{590, 1011, 76}, {910, 841, 76}, {820, 631, 76}, {640, 311, 76}, {370, 181, 76}},
-            new float[][] {},
-            new float[] {495, 1412, 489, 1373, 459, 1309, 422, 1238, 398, 1181, 404, 1155, 442, 1164, 504, 1198, 573, 1240, 628, 1266, 654, 1263}),
-        // 11
-        new Level("Kara Delik", "Ona değme, etrafından dolan",
-            new float[][] {{500, 740, 92}, {500, 200, 92}},
-            new float[][] {{500, 470, 62}},
-            new float[] {460, 1440, 528, 1380, 589, 1320, 638, 1260, 669, 1200, 680, 1140, 669, 1080, 638, 1020, 589, 960, 528, 900, 460, 840}),
-        // 12
-        new Level("Olay Ufku", "Kara deliğin sınırına fazla yaklaşma",
-            new float[][] {{695, 971, 86}, {810, 496, 86}, {490, 191, 86}},
-            new float[][] {{810, 246, 58}},
-            new float[] {247, 1396, 425, 1226}),
-        // 13
-        new Level("İkiz Delikler", "İkisinin arasından süzül",
-            new float[][] {{175, 805, 86}, {240, 540, 86}, {450, 225, 86}},
-            new float[][] {{570, 380, 56}, {170, 220, 56}},
-            new float[] {93, 1178, 113, 1172, 132, 1166, 148, 1158, 159, 1150, 165, 1139, 166, 1127, 162, 1113, 154, 1098, 142, 1082, 129, 1065, 116, 1049, 105, 1033, 96, 1017, 92, 1004, 93, 992, 100, 981, 111, 972, 127, 965, 145, 959, 166, 953}),
-        // 14
-        new Level("Dar Geçit", "Geniş bir kıvrım dene",
-            new float[][] {{730, 871, 84}, {560, 631, 84}, {465, 266, 84}},
-            new float[][] {{800, 531, 56}, {240, 161, 56}},
-            new float[] {756, 1393, 742, 1398, 736, 1404, 738, 1409, 747, 1411, 761, 1407, 779, 1396, 799, 1378, 817, 1351, 831, 1318, 841, 1278, 843, 1236, 837, 1191, 823, 1148, 803, 1109, 776, 1075, 746, 1048, 715, 1029, 685, 1018, 659, 1014, 638, 1015}),
-        // 15
-        new Level("Uzak Yıldızlar", "Dört yıldız, tek çizgi",
-            new float[][] {{830, 874, 82}, {820, 599, 82}, {495, 344, 82}, {295, 189, 82}},
-            new float[][] {{100, 159, 54}, {760, 309, 54}},
-            new float[] {228, 1343, 567, 1078}),
-        // 16
-        new Level("Üçlü Tuzak", "Kenardan sekmeyi unutma",
-            new float[][] {{715, 834, 80}, {475, 689, 80}, {235, 529, 80}, {230, 249, 80}},
-            new float[][] {{840, 599, 54}, {570, 409, 54}, {700, 159, 54}},
-            new float[] {601, 1159, 603, 1136, 606, 1114, 611, 1096, 618, 1081, 629, 1072, 642, 1068, 658, 1069, 676, 1074, 696, 1083, 717, 1093, 738, 1103, 758, 1111, 777, 1116, 793, 1117, 806, 1113, 816, 1104, 824, 1090, 828, 1071, 832, 1050, 834, 1027}),
-        // 17
-        new Level("Çekim", "Kara delik artık ışığı kendine çekiyor",
-            new float[][] {{490, 672, 92}, {290, 197, 92}},
-            new float[][] {{250, 372, 58, 300}},
-            new float[] {683, 1350, 596, 1042}),
-        // 18
-        new Level("Yörünge", "Yolun bükülecek, payını bırak",
-            new float[][] {{705, 866, 86}, {600, 516, 86}, {550, 191, 86}},
-            new float[][] {{730, 371, 60, 330}},
-            new float[] {891, 1431, 834, 1259}),
-        // 19
-        new Level("İkili Çekim", "İki delik de ışığı çekiyor",
-            new float[][] {{730, 744, 84}, {650, 534, 84}, {625, 189, 84}},
-            new float[][] {{440, 554, 54, 280}, {430, 224, 54, 280}},
-            new float[] {639, 1429, 615, 1416, 593, 1403, 576, 1390, 565, 1377, 561, 1365, 565, 1352, 576, 1340, 594, 1327, 616, 1315, 640, 1303, 665, 1290, 687, 1278, 704, 1266, 715, 1253, 719, 1241, 716, 1228, 705, 1215, 688, 1203, 666, 1190, 642, 1177}),
-        // 20
-        new Level("Zaman Bükümü", "Uzun bir kıvrım çizmeyi dene",
-            new float[][] {{515, 794, 82}, {590, 569, 82}, {430, 364, 82}, {620, 219, 82}},
-            new float[][] {{380, 159, 54, 280}, {170, 759, 54, 280}},
-            new float[] {369, 1240, 377, 1193, 374, 1147, 360, 1105, 336, 1070, 306, 1045, 273, 1031, 240, 1029, 211, 1039, 190, 1058, 178, 1083, 178, 1111, 190, 1139, 213, 1163, 245, 1180, 284, 1186, 326, 1182, 367, 1165, 405, 1137, 435, 1100, 455, 1057}),
-        // 21
-        new Level("Galaksinin Kalbi", "Öğrendiğin her şeyi kullan",
-            new float[][] {{740, 893, 78}, {535, 783, 78}, {670, 613, 78}, {890, 533, 78}, {795, 183, 78}},
-            new float[][] {{480, 358, 52, 260}, {210, 168, 52, 260}},
-            new float[] {180, 1239, 160, 1200, 144, 1165, 133, 1135, 129, 1113, 133, 1100, 146, 1097, 168, 1102, 197, 1116, 231, 1135, 268, 1157, 305, 1179, 339, 1199, 368, 1212, 390, 1218, 403, 1215, 407, 1202, 403, 1180, 392, 1150, 376, 1114, 356, 1076}),
-    };
+    /** @return [etap][sıra] */
+    public static Level[][] read(InputStream in) throws IOException {
+        List<List<Level>> stages = new ArrayList<>();
+        for (int i = 0; i < STAGES.length; i++) stages.add(new ArrayList<Level>());
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+            for (String line; (line = r.readLine()) != null; ) {
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                Level l = parse(line);
+                l.index = stages.get(l.stage).size();
+                stages.get(l.stage).add(l);
+            }
+        }
+        Level[][] out = new Level[STAGES.length][];
+        for (int i = 0; i < out.length; i++) out[i] = stages.get(i).toArray(new Level[0]);
+        return out;
+    }
+
+    static Level parse(String line) {
+        String[] f = line.split("\\|", -1);
+        Level l = new Level();
+        l.stage = Integer.parseInt(f[0]);
+        l.stars = items(f[1], 6);
+        l.holes = items(f[2], 7);
+        l.winds = items(f[3], 6);
+        l.moons = items(f[4], 3);
+        l.bars = items(f[5], 4);
+        l.portals = items(f[6], 5);
+        l.solution = numbers(f[7], 0);
+        l.tip = f[8];
+        return l;
+    }
+
+    private static double[][] items(String s, int size) {
+        if (s.isEmpty()) return new double[0][];
+        String[] parts = s.split(";");
+        double[][] out = new double[parts.length][];
+        for (int i = 0; i < parts.length; i++) out[i] = numbers(parts[i], size);
+        return out;
+    }
+
+    /** Eksik kalan sondaki değerler sıfırdır. */
+    private static double[] numbers(String s, int size) {
+        String[] parts = s.split(",");
+        double[] out = new double[Math.max(size, parts.length)];
+        for (int i = 0; i < parts.length; i++) out[i] = Double.parseDouble(parts[i]);
+        return out;
+    }
 }
