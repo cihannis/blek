@@ -12,24 +12,24 @@ import java.util.Random;
 /** Bir kez hazırlanıp her karede yalnızca kopyalanan uzay görüntüleri. */
 final class Space {
     static final int TOP = 0xFF04051A, BOTTOM = 0xFF140A30;
-    /** Bulutsu renk çiftleri: gezegen sırasıyla, sonuncusu ana menü. */
+    /** Bulutsu renk çiftleri; bölümler sırayla kullanır. */
     static final int[][] NEBULAE = {
-        {0xFF9A7B62, 0xFF5B4BFF}, {0xFFE0A03A, 0xFFB0483A}, {0xFF1F8FD6, 0xFF12A594}, {0xFFD8482F, 0xFF7A2A90}, {0xFFE07A3A, 0xFFB03AA8},
-        {0xFFC9A45A, 0xFF4A56C8}, {0xFF1FC0C9, 0xFF3A6BE0}, {0xFF2C4BE8, 0xFF7B3CFF}, {0xFF5B4BFF, 0xFFC04BD8},
+        {0xFF5B4BFF, 0xFFC04BD8}, {0xFF1F8FD6, 0xFF5B4BFF}, {0xFFD8487F, 0xFF6A3BE0},
+        {0xFF12A594, 0xFF2C6BE8}, {0xFFE07A3A, 0xFFB03AA8}, {0xFF7B5CFF, 0xFF1FA7C9},
     };
     /** Bulutsu yumuşak olduğundan düşük çözünürlükte üretilip büyütülür. */
     private static final int SHRINK = 3;
 
     private Space() {}
 
-    static Bitmap nebula(int width, int height, int index, int palette) {
+    static Bitmap nebula(int width, int height, int index) {
         int w = Math.max(1, width / SHRINK), h = Math.max(1, height / SHRINK);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
         p.setShader(new LinearGradient(0, 0, 0, h, TOP, BOTTOM, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-        int[] colors = NEBULAE[palette];
+        int[] colors = NEBULAE[index % NEBULAE.length];
         Random r = new Random(31 + index * 17L);
         // Bulutlar, ekranı çapraz geçen kıvrımlı bir kuşak boyunca toplanır.
         double tilt = r.nextBoolean() ? 1 : -1, bend = r.nextDouble() * 6;

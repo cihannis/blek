@@ -1,334 +1,265 @@
 package com.kivrim.oyun;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
+import java.io.PrintWriter;
 import java.util.*;
-import java.util.concurrent.atomic.*;
 import java.util.stream.*;
 
 /**
- * 400 bölümü üretir. Her aday, bir örnek çizimin gerçekten izlediği yolun üstüne yıldız konarak kurulur
- * (yani çözümü baştan vardır), sonra iki ölçümle elenir:
- *   oran     rastgele çizimlerin yüzde kaçı bölümü geçiyor (zorluk; etap içinde hedef eğri boyunca düşer)
- *   tolerans örnek çizimi titrek elle izleyenlerin yüzde kaçı geçiyor (adil olsun diye yüksek tutulur)
+ * Bölüm tasarım aracı. Her bölüm bir fikirden (düz sekme, dalga, yay, zikzak, halka, kanca) yola çıkar:
+ *  1. Fikre uyan bir çizim seçilir; yıldızlar onun izlediği yola, eşit aralıklı bir desenle konur.
+ *  2. Binlerce rastgele çizim denenir. Kara delikler, kazanan kestirme çizimlerin en çoğunu kesen
+ *     yerlere konur; yani her delik bir kolay çözümü kapatır, süs değildir.
+ *  3. Zorluk (rastgele çizimlerin başarı oranı) hedefe uymalı, düz çizgi işe yaramamalı,
+ *     çözüm ise titrek elle de çizilebilmelidir.
  *
- * Kullanım: java BolumUret elle.txt cikti.txt [bölüm başına en çok saniye]
- * Bir bölümü değiştirmeden tutmak için satırını, başına "sıra|" ekleyerek ilk dosyaya koy.
+ * Kullanım: java BolumUret cikti.txt [bölüm başına saniye] [yalnızca şu bölümler: 3,4,7]   -> Levels.java'ya konacak satırlar
  */
 public final class BolumUret {
-    static final double[] FIRST = {9, 14, 13, 12, 11, 10, 9, 8}, LAST = {4.5, 4.2, 3.7, 3.2, 2.8, 2.4, 2.0, 1.6};
-    static final int WIND = 1, MOON = 2, MOVE = 3, GRAV = 4, BAR = 5, PORTAL = 6, WANDER = 7;
+    static final int LINE = 0, WAVE = 1, ARC = 2, ZIGZAG = 3, LOOP = 4, HOOK = 5;
+    /** 2..30. bölümlerin fikirleri. */
+    static final int[] IDEA = {LINE, ARC, LINE, WAVE, ZIGZAG, LOOP, ARC, HOOK, WAVE,
+        LINE, WAVE, ARC, ZIGZAG, LOOP, HOOK, WAVE, LINE, LOOP, ZIGZAG,
+        LINE, ARC, WAVE, HOOK, LOOP, ZIGZAG, ARC, WAVE, LOOP, HOOK};
     static final Sim.Listener NONE = new Sim.Listener() {
-        public void onLaunch() {} public void onStar(int i, int n) {} public void onBounce(double x, double y, boolean w) {}
-        public void onPortal(double x, double y) {} public void onWin() {} public void onLost(int h) {}
+        public void onLaunch() {} public void onStar(int i, int n) {} public void onBounce(float x, float y) {}
+        public void onWin() {} public void onLost(int h) {}
     };
 
-    static double target(int stage, int i) { return FIRST[stage] * Math.pow(LAST[stage] / FIRST[stage], i / 49.0); }
+    static double target(int n) {
+        if (n <= 10) return 14 * Math.pow(4.5 / 14, (n - 2) / 8.0);
+        if (n <= 20) return 3.0 * Math.pow(1.0 / 3.0, (n - 11) / 9.0);
+        return 1.3 * Math.pow(0.4 / 1.3, (n - 21) / 9.0);
+    }
 
-    static Sim fly(Level l, double[] p) {
+    static Level level(float[][] stars, float[][] holes, float[] solution) { return new Level("", "", stars, holes, solution); }
+
+    /** @param path verilirse kazanana ya da durana kadar geçilen noktalar eklenir */
+    static Sim fly(Level l, float[] p, List<float[]> path) {
         Sim s = new Sim(l, NONE);
         if (!s.begin(p[0], p[1], 0)) return s;
         for (int i = 2; i < p.length; i += 2) s.drag(p[i], p[i + 1], i * 8L);
         s.end();
-        while (s.moving && s.state != Sim.State.WON) s.advance();
+        if (path != null && s.trailLen > 0)
+            for (int k = 0; k < s.trailLen; k += 3) path.add(new float[] {s.tx[(s.trailStart + k) % Sim.TRAIL], s.ty[(s.trailStart + k) % Sim.TRAIL]});
+        while (s.moving && s.state != Sim.State.WON) {
+            s.advance();
+            if (path != null) path.add(new float[] {s.x, s.y});
+        }
         return s;
     }
 
-    static boolean wins(Level l, double[] p) { return fly(l, p).state == Sim.State.WON; }
+    static boolean wins(Level l, float[] p) { return fly(l, p, null).state == Sim.State.WON; }
 
-    /** Düz (amp = 0) ya da tek dalgalı çizim. */
-    static double[] wave(double x, double y, double dx, double dy, double amp, double phase, int n) {
-        double[] p = new double[2 * n + 2];
-        double len = Math.hypot(dx, dy), o = Math.sin(phase);
+    /** Bir fikre uyan çizim. (x, y) başlangıç, a yön, len net boy, q genlik, side taraf, ph evre. */
+    static float[] shape(int idea, double x, double y, double a, double len, double q, double side, double ph) {
+        int n = idea == LINE ? 1 : idea == ZIGZAG ? 3 : 20;
+        float[] p = new float[2 * n + 2];
         for (int i = 0; i <= n; i++) {
-            double u = i / (double) n, k = amp * (Math.sin(phase + 2 * Math.PI * u) - o);
-            p[2 * i] = x + dx * u - dy / len * k;
-            p[2 * i + 1] = y + dy * u + dx / len * k;
+            double u = i / (double) n, along = len * u, off = 0;
+            switch (idea) {
+                case WAVE: off = q * (Math.sin(ph + 6.2832 * u) - Math.sin(ph)); break;
+                case ARC: off = q * Math.sin(Math.PI * u); break;
+                case ZIGZAG: off = i == 1 ? q : i == 2 ? -q : 0; along = len * (i == 1 ? 0.25 : i == 2 ? 0.75 : u); break;
+                case LOOP: off = q * (Math.sin(ph + 6.2832 * u) - Math.sin(ph)); along += q * (Math.cos(ph + 6.2832 * u) - Math.cos(ph)); break;
+                case HOOK: off = q * Math.sin(Math.PI * u * u * 1.5); along = len * Math.sin(u * 2.1) * 1.05; break;
+                default:
+            }
+            p[2 * i] = Math.round(x + along * Math.cos(a) - side * off * Math.sin(a));
+            p[2 * i + 1] = Math.round(y + along * Math.sin(a) + side * off * Math.cos(a));
         }
         return p;
     }
 
-    static double rate(Level l, int n, Random r) {
-        int won = 0;
-        for (int k = 0; k < n; k++) {
-            double x = r.nextDouble() * 1000, y = 900 + r.nextDouble() * 1080, a = -Math.PI * r.nextDouble(), len = 80 + 500 * r.nextDouble();
-            boolean line = k % 2 == 0;
-            if (wins(l, wave(x, y, len * Math.cos(a), len * Math.sin(a), line ? 0 : 20 + r.nextDouble() * 230, r.nextDouble() * 6.283, line ? 1 : 24))) won++;
-        }
-        return 100.0 * won / n;
+    static float[] random(Random r, int idea) {
+        return shape(idea, r.nextDouble() * 1000, 900 + r.nextDouble() * 1080, -Math.PI * r.nextDouble(), 80 + 480 * r.nextDouble(),
+                20 + 200 * r.nextDouble(), r.nextBoolean() ? 1 : -1, 6.2832 * r.nextDouble());
     }
 
-    static double tolerance(Level l, int n, Random r) {
-        double[] s = l.solution;
+    static final int POOL = 24000;
+    static final float[][] TRIES = new float[POOL][];
+    static { Random r = new Random(77); for (int i = 0; i < POOL; i++) TRIES[i] = random(r, i % 6); }
+
+    /** @return yüzde olarak başarı; only >= 0 ise yalnızca o türdeki çizimler */
+    static double rate(Level l, int n, int only) {
+        int won = 0, all = 0;
+        for (int i = 0; i < n; i++) {
+            if (only >= 0 && i % 6 != only) continue;
+            all++;
+            if (wins(l, TRIES[i])) won++;
+        }
+        return 100.0 * won / all;
+    }
+
+    static double follow(Level l, int n, double size, double turn, double move, Random r) {
+        float[] s = l.solution;
         int won = 0;
         for (int k = 0; k < n; k++) {
-            double[] p = new double[s.length];
-            double sc = 1 + 0.05 * r.nextGaussian(), a = 0.04 * r.nextGaussian(), ox = 14 * r.nextGaussian(), oy = 14 * r.nextGaussian();
+            float[] p = new float[s.length];
+            double sc = 1 + size * r.nextGaussian(), a = turn * r.nextGaussian(), ox = move * r.nextGaussian(), oy = move * r.nextGaussian();
             for (int i = 0; i < s.length; i += 2) {
                 double x = s[i] - s[0], y = s[i + 1] - s[1];
-                p[i] = s[0] + ox + sc * (x * Math.cos(a) - y * Math.sin(a));
-                p[i + 1] = s[1] + oy + sc * (x * Math.sin(a) + y * Math.cos(a));
+                p[i] = (float) (s[0] + ox + sc * (x * Math.cos(a) - y * Math.sin(a)));
+                p[i + 1] = (float) (s[1] + oy + sc * (x * Math.sin(a) + y * Math.cos(a)));
             }
             if (wins(l, p)) won++;
         }
         return 100.0 * won / n;
     }
 
-    /** İpucunu özenle izleyen (birkaç birim kayan) her çizim kazanmalı; kıl payı çözümler elenir. */
-    static boolean steady(Level l) {
-        double[] s = l.solution;
-        Random r = new Random(3);
-        for (int k = 0; k < 80; k++) {
-            double[] p = new double[s.length];
-            double sc = 1 + 0.012 * (r.nextDouble() - 0.5), a = 0.012 * (r.nextDouble() - 0.5), ox = 8 * (r.nextDouble() - 0.5), oy = 8 * (r.nextDouble() - 0.5);
-            for (int i = 0; i < s.length; i += 2) {
-                double x = s[i] - s[0], y = s[i + 1] - s[1];
-                p[i] = s[0] + ox + sc * (x * Math.cos(a) - y * Math.sin(a));
-                p[i + 1] = s[1] + oy + sc * (x * Math.sin(a) + y * Math.cos(a));
-            }
-            if (!wins(l, p)) return false;
-        }
+    static boolean fits(float[] p) {
+        for (int i = 0; i < p.length; i += 2) if (p[i] < 50 || p[i] > 950 || p[i + 1] < 1180 || p[i + 1] > 1930) return false;
         return true;
     }
 
-    static double[] stroke(Random r) {
-        double x = 80 + r.nextDouble() * 840, y = 1330 + r.nextDouble() * 500, a = -Math.PI * (0.1 + 0.8 * r.nextDouble()), len = 190 + 280 * r.nextDouble();
-        double dx = len * Math.cos(a), dy = len * Math.sin(a), side = r.nextBoolean() ? 1 : -1;
-        double[] p;
-        switch (r.nextInt(4)) {
-            case 0: p = new double[] {x, y, x + dx, y + dy}; break;
-            case 1: p = wave(x, y, dx * 1.2, dy * 1.2, side * (45 + r.nextDouble() * 110), 0, 20); break;
-            case 2: { // yay
-                p = new double[26];
-                double h = side * (60 + 130 * r.nextDouble());
-                for (int i = 0; i < 13; i++) {
-                    double u = i / 12.0, k = h * Math.sin(Math.PI * u);
-                    p[2 * i] = x + dx * u - dy / len * k;
-                    p[2 * i + 1] = y + dy * u + dx / len * k;
-                }
-                break;
-            }
-            default: { // halka
-                p = new double[42];
-                double q = 60 + 60 * r.nextDouble(), ph = r.nextDouble() * 6.283;
-                for (int i = 0; i < 21; i++) {
-                    double u = i / 20.0;
-                    p[2 * i] = x + dx * u + q * (Math.cos(ph + side * 6.283 * u) - Math.cos(ph));
-                    p[2 * i + 1] = y + dy * u + q * (Math.sin(ph + side * 6.283 * u) - Math.sin(ph));
-                }
-            }
-        }
-        for (int i = 0; i < p.length; i++) {
-            p[i] = Math.round(p[i]);
-            if (i % 2 == 0 ? p[i] < 40 || p[i] > 960 : p[i] < 1190 || p[i] > 1950) return null;
-        }
-        return p;
-    }
-
-    static double five(double v) { return Math.round(v / 5) * 5; }
-
-    /** Cisimlerin birbirinden uzak durması için kapladıkları daireler. */
-    static boolean room(List<double[]> taken, double x, double y, double r, double gap) {
-        for (double[] t : taken) if (Math.hypot(t[0] - x, t[1] - y) < t[2] + r + gap) return false;
+    static boolean room(List<float[]> taken, double x, double y, double r, double gap) {
+        for (float[] t : taken) if (Math.hypot(t[0] - x, t[1] - y) < t[2] + r + gap) return false;
         return true;
     }
 
-    static Level candidate(int stage, int index, Random r) {
-        double f = index / 49.0;
-        Level l = new Level();
-        l.stage = stage;
-        l.solution = stroke(r);
-        if (l.solution == null) return null;
-        // Hangi unsurlar var?
-        Set<Integer> use = new HashSet<>();
-        if (stage > 0) use.add(stage);
-        if (stage == WANDER) {
-            use.add(1 + r.nextInt(6));
-            if (f > 0.3) use.add(1 + r.nextInt(6));
-        } else if (stage > 1 && f > 0.25 && r.nextDouble() < 0.25 + 0.5 * f) use.add(1 + r.nextInt(stage - 1));
-        int holes = stage == 0 ? 1 + r.nextInt(f > 0.5 ? 3 : 2) : r.nextInt(index < 4 ? 1 : f > 0.5 ? 4 : 3);
-        List<double[]> taken = new ArrayList<>(), list = new ArrayList<>();
-        if (use.contains(PORTAL)) {
-            double x1 = five(110 + r.nextInt(780)), y1 = five(700 + r.nextInt(400)), x2 = five(110 + r.nextInt(780)), y2 = five(190 + r.nextInt(700));
-            if (Math.hypot(x1 - x2, y1 - y2) < 380) return null;
-            l.portals = new double[][] {{x1, y1, x2, y2, 62}};
-            taken.add(new double[] {x1, y1, 62});
-            taken.add(new double[] {x2, y2, 62});
+    static Level candidate(int n, Random r) {
+        int idea = IDEA[n - 2];
+        float[] stroke = null;
+        for (int t = 0; t < 40 && (stroke == null || !fits(stroke)); t++) {
+            double len = 170 + 280 * r.nextDouble();
+            // Halka kendi üstünden geçecek kadar geniş olmalı.
+            double q = idea == LOOP ? len * (0.25 + 0.2 * r.nextDouble()) : 50 + 130 * r.nextDouble();
+            stroke = shape(idea, 80 + 840 * r.nextDouble(), 1300 + 600 * r.nextDouble(), -Math.PI * (0.06 + 0.88 * r.nextDouble()), len,
+                    q, r.nextBoolean() ? 1 : -1, Math.PI / 2 * r.nextInt(4));
         }
-        if (use.contains(WIND)) {
-            int n = 1 + (f > 0.4 && r.nextBoolean() ? 1 : 0);
-            for (int i = 0; i < n; i++) {
-                double h = five(200 + r.nextInt(220)), y = n == 1 ? five(200 + r.nextInt(600)) : 170 + i * 490 + five(r.nextInt(60));
-                boolean full = r.nextInt(3) > 0;
-                double w = full ? 1000 : 500, v = (0.9 + 0.2 * r.nextInt(4 + (int) (3 * f))) * (r.nextBoolean() ? 1 : -1);
-                list.add(new double[] {full || r.nextBoolean() ? 0 : 500, y, w, h, Math.round(v * 10) / 10.0, 0});
-            }
-            l.winds = list.toArray(new double[0][]);
-            list.clear();
+        if (!fits(stroke)) return null;
+        List<float[]> taken = new ArrayList<>(), holes = new ArrayList<>(), stars = new ArrayList<>();
+        // Çekim (21. bölümden sonra): yolu bükecek kadar yakın, yutmayacak kadar uzak
+        int pulls = n <= 20 ? 0 : 1 + (n > 25 ? r.nextInt(2) : 0);
+        for (int i = 0; i < pulls; i++) {
+            float x = 5 * (24 + r.nextInt(153)), y = 5 * (52 + r.nextInt(140));
+            if (!room(taken, x, y, 60, 260)) return null;
+            float[] h = {x, y, 58, 260 + 10 * r.nextInt(9)};
+            holes.add(h);
+            taken.add(h);
         }
-        if (use.contains(MOON)) {
-            for (int i = 0, n = 1 + (f > 0.35 ? r.nextInt(2) : 0); i < n; i++) {
-                double x = five(130 + r.nextInt(740)), y = five(230 + r.nextInt(780)), rad = 70 + five(r.nextInt(50));
-                if (!room(taken, x, y, rad, 80)) return null;
-                list.add(new double[] {x, y, rad});
-                taken.add(new double[] {x, y, rad});
-            }
-            l.moons = list.toArray(new double[0][]);
-            list.clear();
+        List<float[]> path = new ArrayList<>();
+        float[][] hs = holes.toArray(new float[0][]);
+        Sim s = fly(level(new float[][] {{-9999, -9999, 1}}, hs, stroke), stroke, path);
+        if (s.state == Sim.State.LOST && s.y > 0 && s.y < Sim.H) return null;
+        for (float[] h : hs) {
+            double near = 9999;
+            for (float[] p : path) near = Math.min(near, Math.hypot(p[0] - h[0], p[1] - h[1]));
+            if (near < h[2] + 34 || near > h[3] * 0.72) return null;
         }
-        if (use.contains(BAR)) {
-            for (int i = 0, n = 1 + r.nextInt(f > 0.35 ? 3 : 2); i < n; i++) {
-                double x = 200 + r.nextInt(600), y = 230 + r.nextInt(760), a = Math.toRadians(15 * r.nextInt(12)), half = 90 + r.nextInt(80);
-                double cx = Math.cos(a), sy = Math.sin(a);
-                if (!room(taken, x, y, half, 40)) return null;
-                list.add(new double[] {five(x - cx * half), five(y - sy * half), five(x + cx * half), five(y + sy * half)});
-                for (int k = -2; k <= 2; k++) taken.add(new double[] {x + cx * half * k / 2, y + sy * half * k / 2, 25});
-            }
-            l.bars = list.toArray(new double[0][]);
-            list.clear();
+        // Yıldızlar: yol üzerinde eşit aralıklı desen. Aralık yarım ya da tam çizim boyuysa desen kendini tekrarlar.
+        int steps = s.strokeSteps(), from = path.size(), count = Math.min(6, n <= 4 ? 2 + r.nextInt(2) : n <= 10 ? 4 + r.nextInt(2) : 3 + r.nextInt(n < 12 ? 2 : n < 20 ? 3 : 4));
+        float rad = Math.round(n <= 10 ? 84 - n : 86 - 0.7f * n);
+        double[] gaps = {0.5, 1, 1.5, 0.75, 1.25, 2};
+        double gap = steps * gaps[r.nextInt(gaps.length)];
+        for (double k = steps / 3 + r.nextInt(steps); k < from && stars.size() < count; k += gap) {
+            float[] p = path.get((int) k);
+            float x = 5 * Math.round(p[0] / 5), y = 5 * Math.round(p[1] / 5);
+            boolean in = x > rad + 12 && x < 988 - rad && y > rad + 110 && y < 1010;
+            if (in && room(taken, x, y, rad, 34)) {
+                stars.add(new float[] {x, y, rad});
+                taken.add(new float[] {x, y, rad});
+            } else if (!stars.isEmpty() && in) return null; // desen bozulmasın
         }
-        int gravity = use.contains(GRAV) ? 1 + (f > 0.4 ? r.nextInt(2) : 0) : 0, wander = use.contains(WANDER) ? 1 + (f > 0.5 ? r.nextInt(2) : 0) : 0;
-        holes = Math.max(holes, Math.max(gravity, wander));
-        for (int i = 0; i < holes; i++) {
-            double x = five(110 + r.nextInt(780)), y = five(220 + r.nextInt(800)), rad = 52 + r.nextInt(3) * 4;
-            double[] h = {x, y, rad, i < gravity ? 250 + 10 * r.nextInt(10) : 0, 0, 0, 0};
-            if (i < wander) {
-                double a = r.nextDouble() * 6.283, m = 150 + r.nextInt(200);
-                h[4] = five(m * Math.cos(a));
-                h[5] = five(m * Math.sin(a));
-                h[6] = 160 + 20 * r.nextInt(8);
-                if (x + h[4] < 80 || x + h[4] > 920 || y + h[5] < 180 || y + h[5] > 1050) return null;
-            }
-            for (int k = 0; k <= 2; k++) if (!room(taken, x + h[4] * k / 2, y + h[5] * k / 2, rad, 70)) return null;
-            for (int k = 0; k <= 2; k++) taken.add(new double[] {x + h[4] * k / 2, y + h[5] * k / 2, rad});
-            list.add(h);
-        }
-        l.holes = list.toArray(new double[0][]);
-        list.clear();
+        if (stars.size() < count) return null;
+        float lo = 9999, hi = 0;
+        for (float[] q : stars) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); }
+        if (hi - lo < 300 && n > 3) return null;
+        float[][] st = stars.toArray(new float[0][]);
+        Level l = level(st, hs, stroke);
+        path.clear();
+        if (fly(l, stroke, path).state != Sim.State.WON) return null;
+        double goal = target(n);
+        if (n <= 10) return l;
+        double quick = rate(l, 900, -1);
+        if (quick < goal || quick > goal * 10) return null;
 
-        // Yıldızsız uçuşun yolu
-        Sim s = new Sim(l, NONE);
-        l.stars = new double[][] {{-9999, -9999, 1, 0, 0, 0}};
-        s = new Sim(l, NONE);
-        if (!s.begin(l.solution[0], l.solution[1], 0)) return null;
-        for (int i = 2; i < l.solution.length; i += 2) s.drag(l.solution[i], l.solution[i + 1], i * 8L);
-        s.end();
-        List<double[]> path = new ArrayList<>();
-        int need = stage == WIND ? Sim.WIND : stage == MOON ? Sim.MOON : stage == GRAV ? Sim.GRAVITY : stage == BAR ? Sim.BAR : stage == PORTAL ? Sim.PORTAL : 0, met = -1;
-        double closest = 9999;
-        while (s.moving && path.size() < 900) {
-            s.advance();
-            path.add(new double[] {s.x, s.y});
-            if (met < 0 && (s.touched & need) == need) met = path.size();
-            for (int i = 0; i < l.holes.length; i++) closest = Math.min(closest, Math.hypot(s.x - s.holeX(i), s.y - s.holeY(i)) - l.holes[i][2]);
+        // Kara delikler: her biri, kalan kazanan çizimlerin en çoğunu kesen yere
+        int plugs = n <= 12 ? 1 : n <= 15 ? 2 : n <= 20 ? 2 + r.nextInt(3) : 1 + r.nextInt(3);
+        List<List<float[]>> winners = new ArrayList<>();
+        for (int i = 0; i < 5000; i++) {
+            List<float[]> w = new ArrayList<>();
+            if (fly(l, TRIES[i], w).state == Sim.State.WON) winners.add(w);
         }
-        if (met < 0 || s.moving || s.state == Sim.State.LOST && s.y > 0 && s.y < Sim.H || path.size() < 130) return null;
-        if (l.holes.length > 0 && (closest < 34 || closest > 190)) return null;
-
-        // Yolun üstüne yıldızlar
-        int count = Math.min(6, 2 + (int) (f * 2.4 + stage * 0.12 + r.nextDouble() * 1.1));
-        double rad = Math.round(90 - 14 * f - stage * 0.6);
-        int movers = use.contains(MOVE) ? 1 + (int) (f * 1.6 + r.nextDouble()) : 0;
-        boolean after = false;
-        for (int t = 0; t < 160 && list.size() < count; t++) {
-            int k = 4 + r.nextInt(path.size() - 4);
-            double[] q = path.get(k), st = {q[0], q[1], rad, 0, 0, 0};
-            if (list.size() < movers) {
-                double m = 140 + r.nextInt(170), a = r.nextInt(3) > 0 ? (r.nextBoolean() ? 0 : Math.PI) : r.nextDouble() * 6.283;
-                st[3] = five(m * Math.cos(a));
-                st[4] = five(m * Math.sin(a));
-                st[5] = 140 + 20 * r.nextInt(8);
-                st[0] -= st[3] * Level.sway(st[5], k + 1);
-                st[1] -= st[4] * Level.sway(st[5], k + 1);
+        double first = winners.size() / 50.0;
+        if (first < goal * 1.25 || first > goal * 9) return null;
+        for (int k = 0; k < plugs; k++) {
+            float[] best = null;
+            int cut = 0;
+            for (int t = 0; t < 150; t++) {
+                float[] h = {10 * (9 + r.nextInt(83)), 10 * (20 + r.nextInt(96)), 50 + 4 * r.nextInt(3)};
+                if (!room(taken, h[0], h[1], h[2], 24)) continue;
+                double near = 9999;
+                for (float[] p : path) near = Math.min(near, Math.hypot(p[0] - h[0], p[1] - h[1]));
+                if (near < h[2] + 32) continue;
+                int c = 0;
+                for (List<float[]> w : winners) if (hits(w, h)) c++;
+                if (c > cut) { cut = c; best = h; }
             }
-            st[0] = five(st[0]);
-            st[1] = five(st[1]);
-            boolean ok = true;
-            for (int e = 0; e <= 2; e++) {
-                double x = st[0] + st[3] * e / 2, y = st[1] + st[4] * e / 2;
-                if (x < rad + 12 || x > 988 - rad || y < rad + 110 || y > 1040 || !room(taken, x, y, rad, 34)) ok = false;
-            }
-            if (!ok) continue;
-            for (int e = 0; e <= 2; e++) taken.add(new double[] {st[0] + st[3] * e / 2, st[1] + st[4] * e / 2, rad});
-            list.add(st);
-            if (k >= met) after = true;
+            // Kolay çözümlerin en az altıda birini kapatmayan delik gereksizdir.
+            if (best == null || cut * 6 < winners.size()) return null;
+            holes.add(best);
+            taken.add(best);
+            float[] b = best;
+            winners.removeIf(w -> hits(w, b));
         }
-        if (list.size() < count || !after) return null;
-        double lo = 9999, hi = 0;
-        for (double[] q : list) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); }
-        if (hi - lo < (count > 2 ? 420 : 260)) return null;
-        list.sort((p, q) -> Double.compare(q[1], p[1]));
-        l.stars = list.toArray(new double[0][]);
-        return wins(l, l.solution) ? l : null;
+        return level(st, holes.toArray(new float[0][]), stroke);
     }
 
-    static Level find(int stage, int index, double seconds) {
-        Random r = new Random(1000L * stage + index);
-        double goal = target(stage, index), bestGap = 9;
+    static boolean hits(List<float[]> path, float[] h) {
+        for (float[] p : path) if ((p[0] - h[0]) * (p[0] - h[0]) + (p[1] - h[1]) * (p[1] - h[1]) < h[2] * h[2]) return true;
+        return false;
+    }
+
+    static String note(int n, Level l) {
+        return String.format(Locale.US, "%2d fikir %d hedef %.2f oran %.2f düz %.2f tolerans %.0f yıldız %d delik %d", n, IDEA[n - 2], target(n),
+                rate(l, POOL, -1), rate(l, POOL, LINE), follow(l, 600, 0.05, 0.04, 14, new Random(5)), l.stars.length, l.holes.length);
+    }
+
+    static Level find(int n, double seconds) {
+        Random r = new Random(900 + n);
+        double goal = target(n), bestScore = 9;
         Level best = null;
         long start = System.nanoTime();
-        while (true) {
-            double spent = (System.nanoTime() - start) / 1e9;
-            if (spent > seconds && best != null) return best;
-            Level l = candidate(stage, index, r);
-            if (l == null) continue;
-            double quick = rate(l, 700, r);
-            if (Math.abs(Math.log(Math.max(quick, 0.1) / goal)) > 0.6) continue;
-            if (!steady(l) || tolerance(l, 250, r) < 82) continue;
-            double exact = rate(l, 5000, r), gap = Math.abs(Math.log(Math.max(exact, 0.1) / goal));
-            if (gap < bestGap) {
-                bestGap = gap;
-                best = l;
+        while (best == null || (System.nanoTime() - start) / 1e9 < seconds) {
+            // Uygun bölüm çıkmadıkça şartlar yavaş yavaş gevşer (1 -> 3).
+            double loose = 1 + Math.min(2, (System.nanoTime() - start) / 1e9 / seconds / 2);
+            Level l = candidate(n, r);
+            if (l == null || !wins(l, l.solution)) continue;
+            double q = rate(l, 3000, -1);
+            if (q < goal * 0.4 || q > goal * 2.2) continue;
+            // Düz çizgi bölümü değilse düz çizgi işe yaramamalı.
+            if (IDEA[n - 2] != LINE && rate(l, 9000, LINE) > loose * (n <= 4 ? goal * 0.7 : n <= 10 ? 2.9 : goal * 0.35)) continue;
+            if (follow(l, 100, 0.004, 0.004, 1.5, r) < 100) continue;
+            double tol = follow(l, 300, 0.05, 0.04, 14, r);
+            if (tol < 77 - 2 * loose) continue;
+            double gap = Math.abs(Math.log(Math.max(rate(l, POOL, -1), 0.02) / goal));
+            double score = gap + (100 - tol) / 100 - 0.04 * l.stars.length + 0.4 * rate(l, POOL, LINE) / goal;
+            if (gap < 0.45 * loose && score < bestScore) { bestScore = score; best = l; }
+        }
+        return best;
+    }
+
+    static String row(float[] v) {
+        return IntStream.range(0, v.length).mapToObj(i -> String.valueOf(Math.round(v[i]))).collect(Collectors.joining(", "));
+    }
+
+    static String rows(float[][] v) { return Arrays.stream(v).map(q -> "{" + row(q) + "}").collect(Collectors.joining(", ")); }
+
+    public static void main(String[] a) throws Exception {
+        double seconds = a.length > 1 ? Double.parseDouble(a[1]) : 20;
+        List<Integer> order = IntStream.rangeClosed(2, 30).boxed().collect(Collectors.toList());
+        if (a.length > 2) order = Arrays.stream(a[2].split(",")).map(Integer::valueOf).collect(Collectors.toList());
+        Collections.shuffle(order, new Random(4));
+        Map<Integer, String> out = new java.util.concurrent.ConcurrentSkipListMap<>();
+        Object lock = new Object();
+        order.stream().map(n -> java.util.concurrent.ForkJoinPool.commonPool().submit(() -> {
+            Level l = find(n, seconds);
+            out.put(n, "            new float[][] {" + rows(l.stars) + "},\n            new float[][] {" + rows(l.holes) + "},\n            new float[] {" + row(l.solution) + "}),");
+            System.out.println(note(n, l));
+            synchronized (lock) {
+                try (PrintWriter w = new PrintWriter(a[0], "UTF-8")) { for (int k : out.keySet()) w.println("// " + k + "\n" + out.get(k)); }
+                catch (java.io.IOException e) { throw new RuntimeException(e); }
             }
-            if (bestGap < 0.10) return best;
-        }
-    }
-
-    static String join(double[][] items, int keep) {
-        return Arrays.stream(items).map(q -> {
-            int n = q.length;
-            while (n > keep && q[n - 1] == 0) n--;
-            return Arrays.stream(q, 0, n).mapToObj(BolumUret::num).collect(Collectors.joining(","));
-        }).collect(Collectors.joining(";"));
-    }
-
-    static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
-
-    static String format(Level l) {
-        return l.stage + "|" + join(l.stars, 3) + "|" + join(l.holes, 3) + "|" + join(l.winds, 6) + "|" + join(l.moons, 3) + "|" + join(l.bars, 4) + "|"
-                + join(l.portals, 5) + "|" + Arrays.stream(l.solution).mapToObj(BolumUret::num).collect(Collectors.joining(",")) + "|" + l.tip;
-    }
-
-    /** Elle hazırlanmış bölümler "sıra|" ile başlar ve yerlerini korur. */
-    public static void main(String[] args) throws Exception {
-        Level[][] all = new Level[8][50];
-        for (String line : Files.readAllLines(Paths.get(args[0]), StandardCharsets.UTF_8)) {
-            if (line.isEmpty() || line.startsWith("#")) continue;
-            int bar = line.indexOf('|');
-            Level l = Levels.parse(line.substring(bar + 1));
-            all[l.stage][Integer.parseInt(line.substring(0, bar)) - 1] = l;
-        }
-        double seconds = args.length > 2 ? Double.parseDouble(args[2]) : 20;
-        AtomicInteger done = new AtomicInteger();
-        List<int[]> todo = new ArrayList<>();
-        for (int s = 0; s < 8; s++) for (int i = 0; i < 50; i++) if (all[s][i] == null) todo.add(new int[] {s, i});
-        Collections.shuffle(todo, new Random(1));
-        todo.parallelStream().forEach(q -> {
-            all[q[0]][q[1]] = find(q[0], q[1], seconds);
-            int n = done.incrementAndGet();
-            if (n % 20 == 0) System.err.println(n + "/" + todo.size());
-        });
-        String[][] tips = {{"0,16,Kara deliklere dikkat"},
-            {"1,0,Rüzgâr ışığı yana sürükler"}, {"2,0,Ay ışığı yansıtır"}, {"3,0,Bu yıldız, ışık uçarken hareket eder"},
-            {"4,0,Mor halkalar ışığı kendine çeker"}, {"5,0,Buz halkaları ışığı sektirir"}, {"6,0,Solucan deliği ışığı öbür ucuna taşır"}, {"7,0,Kara delik ışıkla birlikte harekete geçer"}};
-        for (String[] t : tips) {
-            String[] q = t[0].split(",", 3);
-            all[Integer.parseInt(q[0])][Integer.parseInt(q[1])].tip = q[2];
-        }
-        try (PrintWriter w = new PrintWriter(args[1], "UTF-8")) {
-            w.println("# etap|yıldızlar|delikler|rüzgârlar|aylar|çubuklar|solucan delikleri|örnek çizim|ipucu yazısı");
-            for (Level[] stage : all) for (Level l : stage) w.println(format(l));
-        }
+        })).collect(Collectors.toList()).forEach(java.util.concurrent.ForkJoinTask::join);
     }
 }

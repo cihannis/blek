@@ -19,7 +19,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/gen" "$OUT/classes"
 # Paket adı Gradle'da "namespace" ile verilir; aapt ise manifestte ister.
 sed 's/<manifest /&package="com.kivrim.oyun" /' $SRC/AndroidManifest.xml > "$OUT/AndroidManifest.xml"
 aapt package -f -m -J "$OUT/gen" -M "$OUT/AndroidManifest.xml" -S $SRC/res -I "$RES_JAR" -0 arsc \
-  --min-sdk-version 26 --target-sdk-version 35 --version-code 5 --version-name 2.0 -F "$OUT/ham.apk"
+  --min-sdk-version 26 --target-sdk-version 35 --version-code 6 --version-name 3.0 -F "$OUT/ham.apk"
 javac -nowarn -encoding UTF-8 --release 8 -classpath "$API_JAR" -d "$OUT/classes" \
   $(find $SRC/java "$OUT/gen" -name '*.java') 2>&1 | grep -v '^warning: \[options\]\|^[0-9]* warning' || true
 [ -f "$OUT/classes/com/kivrim/oyun/MainActivity.class" ]

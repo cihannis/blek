@@ -33,7 +33,6 @@ save("birak", 0.25, lambda t: sweep(300, 720, 0.25, t))
 save("sekme", 0.2, lambda t: bell(260, t, 22))
 save("sonus", 0.5, lambda t: sweep(280, 90, 0.5, t) * math.exp(-3 * t))
 save("karadelik", 1.1, lambda t: sweep(210, 28, 1.1, t) * (1 + .5 * math.sin(2 * math.pi * (5 + 14 * t) * t)) + .4 * sweep(640, 60, 1.1, t) * math.exp(-4 * t))
-save("solucan", 0.45, lambda t: sweep(900, 260, 0.45, t) * math.exp(-3 * t) + .6 * sweep(260, 1100, 0.45, t - .06) * (t > .06))
 save("zafer", 1.8, lambda t: sum(bell(f, t - 0.35 - k * 0.11, 3) for k, f in enumerate((523.25, 698.46, 880, 1046.5))))
 
 K = 3  # kenar yumuşatma için büyük çizip küçültme oranı
