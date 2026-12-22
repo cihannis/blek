@@ -11,8 +11,10 @@ public final class Sim {
     public static final float W = 1000f, H = 1700f;
     /** Çizgi bu uzunlukta eşit adımlara bölünür. */
     public static final float STEP = 6f;
-    /** Çizginin çarpışma yarıçapı. */
-    public static final float LINE_R = 8f;
+    /** Fenere bu kadar yaklaşmak yeter; oyuncu lehine cömerttir. */
+    public static final float LANTERN_REACH = 26f;
+    /** Dikenin uçlarını sıyırmak affedilir. */
+    public static final float THORN_REACH = 0f;
     static final int MIN_STEPS = 10;
     static final int MAX_STEPS = 260;
     /** Yeni fener yakmadan gidilebilecek en uzun yol (adım). Sonsuz döngüleri bitirir. */
@@ -75,7 +77,7 @@ public final class Sim {
         if (state == State.WON || state == State.DRAWING) return false;
         px = clamp(px, 0, W);
         py = clamp(py, 0, H);
-        if (touching(level.lanterns, px, py) >= 0 || touching(level.thorns, px, py) >= 0) return false;
+        if (touching(level.lanterns, px, py, LANTERN_REACH) >= 0 || touching(level.thorns, px, py, THORN_REACH) >= 0) return false;
         reset();
         state = State.DRAWING;
         x = px;
@@ -104,7 +106,7 @@ public final class Sim {
             y += uy;
             pushTrail();
             // Parmak bir nesneye varırsa ya da çizgi çok uzarsa ışık kendiliğinden yola çıkar.
-            if (steps == MAX_STEPS || touching(level.lanterns, x, y) >= 0 || touching(level.thorns, x, y) >= 0) {
+            if (steps == MAX_STEPS || touching(level.lanterns, x, y, LANTERN_REACH) >= 0 || touching(level.thorns, x, y, THORN_REACH) >= 0) {
                 launch();
                 return;
             }
@@ -171,12 +173,12 @@ public final class Sim {
 
     private void collide() {
         if (state != State.FLYING) return;
-        int t = touching(level.thorns, x, y);
+        int t = touching(level.thorns, x, y, THORN_REACH);
         if (t >= 0) {
             stop(t);
             return;
         }
-        int l = touching(level.lanterns, x, y);
+        int l = touching(level.lanterns, x, y, LANTERN_REACH);
         if (l < 0 || lit[l]) return;
         lit[l] = true;
         litCount++;
@@ -210,10 +212,10 @@ public final class Sim {
         trailLen -= n;
     }
 
-    private static int touching(float[][] circles, float px, float py) {
+    private static int touching(float[][] circles, float px, float py, float reach) {
         for (int i = 0; i < circles.length; i++) {
             float[] c = circles[i];
-            float r = c[2] + LINE_R, dx = px - c[0], dy = py - c[1];
+            float r = c[2] + reach, dx = px - c[0], dy = py - c[1];
             if (dx * dx + dy * dy <= r * r) return i;
         }
         return -1;

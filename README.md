@@ -6,6 +6,11 @@ Bütün fenerleri yak, dikenlerden uzak dur, duvarlardan sek.
 Blek'in "çiz ve bırak" fikrinden esinlenen, Türkçe bir Android oyunu. İsim, görseller, sesler ve
 bölümler bu projeye özgüdür. Android 8.0 ve üstünde çalışır; internet dahil hiçbir izin istemez.
 
+## Bölümler
+
+İlk 10 bölümde engel yoktur; tek fenerden başlayıp yavaş yavaş zorlaşır. Dikenler 11. bölümde başlar.
+`SimTest`, bu sıralamayı rastgele çizimlerin başarı oranını ölçerek denetler.
+
 ## Derleme
 
 - **Android Studio:** Klasörü aç, çalıştır. Komut satırında: `./gradlew assembleDebug`
@@ -27,5 +32,5 @@ anahtarınla imzalamalısın.
 ## Test
 
 `./gradlew testDebugUnitTest` kuralları ve uygulamayı test eder, ekran görüntülerini
-`app/build/shots` içine yazar. `tools/emulator_test.py` üç bölümü emülatörde oynar;
+`app/build/shots` içine yazar. `tools/emulator_test.py` bütün bölümleri emülatörde oynar;
 GitHub Actions bunu her gönderimde yapar.

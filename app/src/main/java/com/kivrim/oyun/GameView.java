@@ -30,9 +30,12 @@ final class GameView extends View implements Sim.Listener {
     private static final int INK = 0xFFFFF4D6, MUTED = 0xFFA9A8CF, THORN = 0xFFFF5C7A;
     private static final int[] LIGHTS = {0xFFFFC24B, 0xFFFF8F6B, 0xFF6FE3B4, 0xFF7CC8FF, 0xFFC79BFF};
     /** İpucu düğmesinin çıkması için gereken başarısız deneme. */
-    static final int HINT_AFTER = 3;
+    static final int HINT_AFTER = 1;
     private static final float WIN_PANEL_DELAY = 1.1f;
     private static final int CHUNKS = 18;
+    /** Bölümler baştan düzenlendiği için 1.0 sürümünün kaydı kullanılmaz. */
+    private static final String PROGRESS = "tamamlanan2";
+    private static final int COLUMNS = 4;
 
     private final Sounds sounds;
     private final SharedPreferences prefs;
@@ -50,7 +53,7 @@ final class GameView extends View implements Sim.Listener {
     // Yerleşim
     float scale = 1, offX, offY;
     private int insetTop, insetBottom;
-    final RectF backBtn = new RectF(), hintBtn = new RectF(), soundBtn = new RectF();
+    final RectF backBtn = new RectF(), hintBtn = new RectF(), soundBtn = new RectF(), playBtn = new RectF();
     final RectF nextBtn = new RectF(), againBtn = new RectF();
     final RectF[] cards = new RectF[Levels.ALL.length];
 
@@ -92,7 +95,7 @@ final class GameView extends View implements Sim.Listener {
         this.sounds = sounds;
         this.prefs = prefs;
         dp = getResources().getDisplayMetrics().density;
-        completed = Math.min(prefs.getInt("tamamlanan", 0), Levels.ALL.length);
+        completed = Math.min(prefs.getInt(PROGRESS, 0), Levels.ALL.length);
         sounds.enabled = prefs.getBoolean("ses", true);
         for (int i = 0; i < cards.length; i++) cards[i] = new RectF();
         for (int i = 0; i < CHUNKS; i++) chunks[i] = new Path();
@@ -126,6 +129,9 @@ final class GameView extends View implements Sim.Listener {
             pointerId = -1;
         }
     }
+
+    /** Menüdeki büyük düğmenin açacağı bölüm. */
+    int nextLevel() { return completed < Levels.ALL.length ? completed : 0; }
 
     boolean unlocked(int index) { return index <= completed; }
 
@@ -201,7 +207,7 @@ final class GameView extends View implements Sim.Listener {
         hintOn = false;
         if (levelIndex + 1 > completed) {
             completed = levelIndex + 1;
-            prefs.edit().putInt("tamamlanan", completed).apply();
+            prefs.edit().putInt(PROGRESS, completed).apply();
         }
         sounds.win();
     }
@@ -210,7 +216,9 @@ final class GameView extends View implements Sim.Listener {
         lostAge = 0;
         hitThorn = thorn;
         losses++;
-        result = sim.litCount + "/" + sim.lit.length + " fener yandı, hepsini tek çizgide yak";
+        result = thorn >= 0 ? "Dikene çarptın, etrafından dolan"
+                : sim.lit.length == 1 ? "Işık fenere ulaşmadı, tekrar dene"
+                : sim.litCount + "/" + sim.lit.length + " fener yandı, hepsini tek çizgide yak";
         sounds.lose();
         if (thorn >= 0) {
             burst(sim.x, sim.y, 4, THORN, 14);
@@ -260,6 +268,10 @@ final class GameView extends View implements Sim.Listener {
     private void down(MotionEvent e) {
         float x = e.getX(), y = e.getY();
         if (screen == Screen.MENU) {
+            if (playBtn.contains(x, y)) {
+                openLevel(nextLevel());
+                return;
+            }
             for (int i = 0; i < cards.length; i++) {
                 if (cards[i].contains(x, y) && unlocked(i)) {
                     openLevel(i);
@@ -331,11 +343,13 @@ final class GameView extends View implements Sim.Listener {
         backBtn.set(6 * dp, top, 6 * dp + b, top + b);
         hintBtn.set(w - 6 * dp - b, top, w - 6 * dp, top + b);
 
-        float cw = Math.min(w - 48 * dp, 420 * dp), ch = Math.min(88 * dp, usable * 0.13f), gap = 14 * dp;
-        float cy = insetTop + usable * 0.45f;
-        for (RectF c : cards) {
-            c.set((w - cw) / 2, cy, (w + cw) / 2, cy + ch);
-            cy += ch + gap;
+        float gw = Math.min(w - 40 * dp, 420 * dp), playY = insetTop + usable * 0.40f;
+        playBtn.set((w - gw) / 2 + 8 * dp, playY, (w + gw) / 2 - 8 * dp, playY + 56 * dp);
+        float cell = gw / COLUMNS, rowH = Math.min(cell, usable * 0.13f), gridY = playBtn.bottom + 16 * dp;
+        for (int i = 0; i < cards.length; i++) {
+            int row = i / COLUMNS, inRow = Math.min(COLUMNS, cards.length - row * COLUMNS);
+            float left = (w - inRow * cell) / 2 + i % COLUMNS * cell;
+            cards[i].set(left, gridY + row * rowH, left + cell, gridY + (row + 1) * rowH);
         }
         soundBtn.set(w / 2f - 70 * dp, h - insetBottom - 72 * dp, w / 2f + 70 * dp, h - insetBottom - 20 * dp);
 
@@ -395,9 +409,9 @@ final class GameView extends View implements Sim.Listener {
     }
 
     private void drawMenu(Canvas c, int w) {
-        float cx = w / 2f, titleY = cards[0].top - 96 * dp;
+        float cx = w / 2f, titleY = playBtn.top - 78 * dp;
         // Başlığın üstünde kendini tekrarlayan bir kıvrım
-        float span = Math.min(w * 0.62f, 300 * dp), base = titleY - 88 * dp;
+        float span = Math.min(w * 0.62f, 300 * dp), base = titleY - 82 * dp;
         tmp.rewind();
         float phase = time * 0.9f, headX = 0, headY = 0;
         for (int i = 0; i <= 120; i++) {
@@ -414,36 +428,29 @@ final class GameView extends View implements Sim.Listener {
         label(c, "Kıvrım", cx, titleY, 52 * dp, INK, light, w);
         label(c, "Çiz, bırak, ışık yoluna devam etsin", cx, titleY + 34 * dp, 16 * dp, MUTED, null, w - 32 * dp);
 
+        int next = nextLevel();
+        fill.setColor(LIGHTS[0]);
+        c.drawRoundRect(playBtn, 28 * dp, 28 * dp, fill);
+        String play = completed == 0 ? "Başla" : completed == cards.length ? "Baştan oyna" : (next + 1) + ". bölümden devam et";
+        label(c, play, cx, playBtn.centerY() + 6 * dp, 18 * dp, BG_TOP, medium, playBtn.width() - 24 * dp);
+
         for (int i = 0; i < cards.length; i++) {
             RectF r = cards[i];
             boolean open = unlocked(i), done = i < completed;
-            float rad = 20 * dp, lx = r.left + 44 * dp, cy = r.centerY();
-            fill.setColor(alpha(Color.WHITE, open ? 0.10f : 0.04f));
-            c.drawRoundRect(r, rad, rad, fill);
-            int col = LIGHTS[i % LIGHTS.length];
-            if (done) drawGlow(c, lx, cy, 40 * dp, i % LIGHTS.length, 1);
+            int ci = i % LIGHTS.length;
+            float x = r.centerX(), y = r.centerY(), rad = Math.min(r.width(), r.height()) * 0.36f;
             if (done) {
-                fill.setColor(col);
-                c.drawCircle(lx, cy, 18 * dp, fill);
+                drawGlow(c, x, y, rad * 1.9f, ci, 0.8f);
+                fill.setColor(LIGHTS[ci]);
+                c.drawCircle(x, y, rad, fill);
             } else {
-                line.setColor(alpha(col, open ? 1 : 0.35f));
+                fill.setColor(alpha(LIGHTS[ci], open ? 0.18f : 0.05f));
+                c.drawCircle(x, y, rad, fill);
+                line.setColor(alpha(LIGHTS[ci], open ? 1 : 0.3f));
                 line.setStrokeWidth(2 * dp);
-                c.drawCircle(lx, cy, 18 * dp, line);
+                c.drawCircle(x, y, rad, line);
             }
-            text.setTypeface(medium);
-            text.setTextAlign(Paint.Align.CENTER);
-            text.setTextSize(17 * dp);
-            text.setColor(done ? BG_TOP : open ? INK : MUTED);
-            c.drawText(String.valueOf(i + 1), lx, cy + 6 * dp, text);
-            text.setTextAlign(Paint.Align.LEFT);
-            text.setTextSize(20 * dp);
-            text.setColor(open ? INK : MUTED);
-            float tx = r.left + 82 * dp;
-            c.drawText(Levels.ALL[i].name, tx, cy - 2 * dp, text);
-            text.setTypeface(Typeface.DEFAULT);
-            text.setTextSize(14 * dp);
-            text.setColor(MUTED);
-            c.drawText(done ? "Tamamlandı" : open ? "Oyna" : "Önceki bölümü tamamla", tx, cy + 19 * dp, text);
+            label(c, String.valueOf(i + 1), x, y + 7 * dp, 20 * dp, done ? BG_TOP : open ? INK : alpha(MUTED, 0.6f), medium, r.width());
         }
         label(c, sounds.enabled ? "Ses: Açık" : "Ses: Kapalı", cx, soundBtn.centerY() + 6 * dp, 16 * dp, INK, null, w);
     }
@@ -609,7 +616,7 @@ final class GameView extends View implements Sim.Listener {
         float y = nextBtn.top - 96 * dp;
         label(c, last ? "Gece aydınlandı" : "Harika!", w / 2f, y, 40 * dp, alpha(INK, a), light, w - 40 * dp);
         String sub = attempts == 1 ? "İlk denemede başardın" : attempts + " denemede başardın";
-        label(c, last ? "Üç bölümü de tamamladın · " + sub.toLowerCase(new java.util.Locale("tr")) : sub,
+        label(c, last ? "Bütün bölümleri tamamladın · " + sub.toLowerCase(new java.util.Locale("tr")) : sub,
                 w / 2f, y + 36 * dp, 16 * dp, alpha(MUTED, a), null, w - 40 * dp);
         fill.setColor(alpha(LIGHTS[0], a));
         c.drawRoundRect(nextBtn, 28 * dp, 28 * dp, fill);

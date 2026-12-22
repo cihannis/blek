@@ -1,4 +1,4 @@
-"""APK'leri bağlı emülatöre (1080x1920, çentiksiz) kurar ve üç bölümü dokunarak oynar.
+"""APK'leri bağlı emülatöre (1080x1920, çentiksiz) kurar ve bütün bölümleri dokunarak oynar.
 
 Kullanım: python3 tools/emulator_test.py a.apk [b.apk ...]
 """
@@ -7,6 +7,7 @@ import os, re, subprocess, sys, time
 PKG = "com.kivrim.oyun"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "build", "emulator")
+COUNT = 11
 SCALE, OFF_Y = 1.08, 84
 
 
@@ -24,13 +25,13 @@ def shot(name):
 
 def completed():
     x = adb("shell", "cat", f"/data/data/{PKG}/shared_prefs/kivrim.xml", check=False)
-    m = re.search(r'tamamlanan" value="(\d+)"', x)
+    m = re.search(r'tamamlanan2" value="(\d+)"', x)
     return int(m.group(1)) if m else 0
 
 
 def solutions():
     src = open(os.path.join(ROOT, "app/src/main/java/com/kivrim/oyun/Levels.java"), encoding="utf-8").read()
-    for m in re.findall(r"new float\[\] \{([^}]*)\}\)", src):
+    for m in re.findall(r"new float\[\] \{([^{}]+)\}\)", src):
         v = [float(t) for t in m.split(",")]
         yield [(round(x * SCALE), round(y * SCALE + OFF_Y)) for x, y in zip(v[::2], v[1::2])]
 
@@ -47,16 +48,18 @@ def play(apk, tag):
     print(adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity"))
     time.sleep(8)
     shot(tag + "-menu")
-    adb("shell", "input tap 540 980")
-    for n, pts in enumerate(solutions(), 1):
-        time.sleep(4)
+    adb("shell", "input tap 540 840")
+    levels = list(solutions())
+    assert len(levels) == COUNT, len(levels)
+    for n, pts in enumerate(levels, 1):
+        time.sleep(2)
         shot(f"{tag}-bolum{n}")
         draw(pts)
         shot(f"{tag}-bolum{n}-ucus")
         end = time.time() + 60
         while completed() < n and time.time() < end:
             time.sleep(1)
-        time.sleep(10)
+        time.sleep(6)
         shot(f"{tag}-bolum{n}-son")
         assert completed() == n, f"{tag}: bölüm {n} bitmedi"
         adb("shell", "input tap 540 1148")
@@ -75,7 +78,7 @@ adb("shell", "settings put secure immersive_mode_confirmations confirmed")
 for i, path in enumerate(sys.argv[1:], 1):
     try:
         play(path, f"apk{i}")
-        print(f"::notice::{os.path.basename(path)}: üç bölüm de emülatörde tamamlandı")
+        print(f"::notice::{os.path.basename(path)}: bütün bölümler emülatörde tamamlandı")
     except Exception as e:
         shot(f"apk{i}-hata")
         print("::error::" + str(e).replace("\n", "%0A")[:3000])

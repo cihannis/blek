@@ -56,8 +56,33 @@ public class SimTest {
                 if (play(l, new Log(), 0.05f, 16, p).state == Sim.State.WON) won++;
             }
             System.out.println(l.name + ": ipucunu titrek elle izleme başarısı %" + won / 10);
-            assertTrue(l.name + " " + won, won > 400);
+            assertTrue(l.name + " " + won, won > 800);
         }
+    }
+
+    @Test public void ilkOnBolumdeEngelYok() {
+        assertEquals(11, Levels.ALL.length);
+        for (int i = 0; i < 10; i++) assertEquals(0, Levels.ALL[i].thorns.length);
+        assertTrue(Levels.ALL[10].thorns.length > 0);
+    }
+
+    /** Rastgele çizimlerin başarı oranı bölümden bölüme belirgin biçimde artmamalı: oyun yavaş yavaş zorlaşır. */
+    @Test public void zorlukYavasYavasArtar() {
+        double previous = 101;
+        for (int i = 0; i < 10; i++) {
+            Random r = new Random(9);
+            int won = 0, n = 15000;
+            for (int k = 0; k < n; k++) {
+                float x = r.nextFloat() * 1000, y = 900 + r.nextFloat() * 780, len = 80 + 500 * r.nextFloat();
+                double a = -Math.PI * r.nextDouble();
+                if (play(Levels.ALL[i], new Log(), 0.05f, 16, x, y, x + (float) Math.cos(a) * len, y + (float) Math.sin(a) * len).state == Sim.State.WON) won++;
+            }
+            double rate = 100.0 * won / n;
+            System.out.printf("%2d. %s: rastgele çizgi başarısı %%%.1f%n", i + 1, Levels.ALL[i].name, rate);
+            assertTrue(rate < previous + 1);
+            previous = rate;
+        }
+        assertTrue("10. bölüm rastgele de geçilebilecek kadar yumuşak kalmalı", previous > 3);
     }
 
     @Test public void nesnelerAlandaVeCakismaz() {

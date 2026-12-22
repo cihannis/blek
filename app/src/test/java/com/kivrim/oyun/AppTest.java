@@ -22,6 +22,7 @@ import org.robolectric.annotation.GraphicsMode;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 35, qualifiers = "w411dp-h914dp-420dpi")
 public class AppTest {
+    private static final int DIKENLI = 10;
     private GameView v;
     private long t = 1000;
     private ActivityController<MainActivity> ctl;
@@ -69,7 +70,7 @@ public class AppTest {
         shot("1-menu");
         tap(v.cards[1]);
         assertEquals("kilitli bölüm açılmamalı", GameView.Screen.MENU, v.screen);
-        tap(v.cards[0]);
+        tap(v.playBtn);
         for (int l = 0; l < Levels.ALL.length; l++) {
             assertEquals(l, v.levelIndex);
             run(1);
@@ -77,7 +78,7 @@ public class AppTest {
             draw(false, Levels.ALL[l].solution);
             shot("3-bolum" + (l + 1) + "-cizim");
             touch(MotionEvent.ACTION_UP, 0, 0);
-            run(0.9f);
+            run(0.7f);
             shot("4-bolum" + (l + 1) + "-ucus");
             run(8);
             assertEquals(Sim.State.WON, v.sim.state);
@@ -90,20 +91,20 @@ public class AppTest {
         shot("6-menu-bitti");
         ctl.pause().stop().destroy();
         start();
-        assertEquals("ilerleme kaydedilmeli", 3, v.completed);
+        assertEquals("ilerleme kaydedilmeli", Levels.ALL.length, v.completed);
     }
 
     @Test public void kaybetmeVeIpucu() throws Exception {
         start();
-        v.completed = 2;
-        v.openLevel(2);
+        v.completed = DIKENLI;
+        v.openLevel(DIKENLI);
         run(1);
         tap(v.hintBtn);
         assertFalse("ipucu düğmesi henüz etkin değil", v.hintOn);
         v.sim.cancel();
-        for (int i = 0; i < 3; i++) {
-            draw(true, 440, 1500, 440, 1300);
-            run(0.35f);
+        for (int i = 0; i < 2; i++) {
+            draw(true, 500, 1500, 500, 1300);
+            run(0.75f);
             if (i == 0) shot("7-diken");
             assertEquals(Sim.State.LOST, v.sim.state);
             run(3);
@@ -111,7 +112,7 @@ public class AppTest {
             assertEquals(0, v.sim.litCount);
             assertEquals(i + 1, v.losses);
         }
-        assertEquals(3, v.attempts);
+        assertEquals(2, v.attempts);
         tap(v.hintBtn);
         assertTrue(v.hintOn);
         run(0.7f);
@@ -155,7 +156,7 @@ public class AppTest {
 
     @Test public void centikDugmeleriOrtmez() throws Exception {
         start();
-        v.openLevel(2);
+        v.openLevel(DIKENLI);
         run(1);
         v.dispatchApplyWindowInsets(new android.view.WindowInsets.Builder().setDisplayCutout(new android.view.DisplayCutout(
                 android.graphics.Insets.of(0, 120, 0, 0), null, new android.graphics.Rect(490, 0, 590, 120), null, null)).build());
@@ -167,8 +168,8 @@ public class AppTest {
     /** Eski iz, çizim ile bırakma arasında hiç kare çizilmese de tam görünmeli. */
     @Test public void oncekiCizimGorunur() throws Exception {
         start();
-        v.completed = 2;
-        v.openLevel(2);
+        v.completed = DIKENLI;
+        v.openLevel(DIKENLI);
         run(1);
         draw(true, 200, 1500, 200, 1300);
         run(12);
@@ -185,7 +186,7 @@ public class AppTest {
 
     @Test public void rastgeleDokunuslar() {
         start();
-        v.completed = 3;
+        v.completed = Levels.ALL.length;
         java.util.Random r = new java.util.Random(42);
         Canvas c = new Canvas(Bitmap.createBitmap(108, 240, Bitmap.Config.ARGB_8888));
         for (int i = 0; i < 30000; i++) {
@@ -199,8 +200,9 @@ public class AppTest {
 
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") public void kucukEkran() throws Exception {
         start(720, 1280);
+        assertTrue("bölümler ses düğmesine taşmamalı", v.cards[Levels.ALL.length - 1].bottom <= v.soundBtn.top);
         shot("9-kucuk-menu");
-        v.openLevel(2);
+        v.openLevel(DIKENLI);
         run(1);
         shot("9-kucuk-oyun");
     }
